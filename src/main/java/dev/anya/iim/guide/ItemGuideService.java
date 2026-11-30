@@ -10,6 +10,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -137,12 +138,16 @@ public final class ItemGuideService {
         final Map<UUID, ResourceLocation> subscribers = new HashMap<>();
         final Map<UUID, Integer> lastRequestTick = new HashMap<>();
         final Map<ResourceLocation, List<Evidence>> index = new HashMap<>();
+        final Map<ResourceLocation, Set<GuideSource>> seenSources = new HashMap<>();
         final Map<ResourceLocation, JsonObject> tables = new LinkedHashMap<>();
         final Map<ResourceLocation, List<ResourceLocation>> tags = new HashMap<>();
         final ArrayDeque<Iterator<ItemGuideProviders.Contribution>> providers = new ArrayDeque<>();
         Iterator<DisplayRecipe> recipes = List.<DisplayRecipe>of().iterator();
         Iterator<ResourceLocation> tableIds = List.<ResourceLocation>of().iterator();
         Iterator<Map.Entry<ResourceLocation, JsonObject>> roots;
+        Iterator<RuntimeLootIndex.Found> lootEntries = List.<RuntimeLootIndex.Found>of().iterator();
+        ResourceLocation lootSource;
+        String lootKind;
         long recipeGeneration, scanNanos, workSteps, tableCacheBytes;
         int sourceCount, tableCount, recipeCount, failures, modifierCount = -1;
         boolean started, ready, incomplete;
@@ -205,6 +210,15 @@ public final class ItemGuideService {
                 } else if (roots == null) {
                     if (tableIds.hasNext()) incomplete = true;
                     roots = tables.entrySet().iterator();
+                } else if (lootEntries.hasNext()) {
+                    var found = lootEntries.next();
+                    String qualification = modifierCount == 0
+                        ? "Loaded table entry; context, functions and random selection apply. "
+                        : "Table entry; final availability unknown because global modifiers may remove or rewrite it. ";
+                    add(found.item(), new GuideSource(lootKind, lootSource.toString(),
+                        (lootKind.equals("chest") ? "Chest loot table · " : "Entity loot table · ") + lootSource,
+                        qualification + found.detail(), modifierCount == 0 ? "Conditional table entry" : "Final availability unknown"),
+                        found.dependencies(), true);
                 } else if (roots.hasNext()) {
                     var entry = roots.next();
                     if (!publicTableId(entry.getKey())) continue;
@@ -216,15 +230,7 @@ public final class ItemGuideService {
                     try { result = RuntimeLootIndex.inspect(entry.getKey(), tables, this::tagItems, ItemGuideService::publicTableId); }
                     catch (RuntimeException failure) { failures++; incomplete = true; continue; }
                     incomplete |= result.incomplete();
-                    for (var found : result.entries()) {
-                        String qualification = modifierCount == 0
-                            ? "Loaded table entry; context, functions and random selection apply. "
-                            : "Table entry; final availability unknown because global modifiers may remove or rewrite it. ";
-                        add(found.item(), new GuideSource(kind, entry.getKey().toString(),
-                            (kind.equals("chest") ? "Chest loot table · " : "Entity loot table · ") + entry.getKey(),
-                            qualification + found.detail(), modifierCount == 0 ? "Conditional table entry" : "Final availability unknown"),
-                            found.dependencies(), true);
-                    }
+                    lootSource = entry.getKey(); lootKind = kind; lootEntries = result.entries().iterator();
                     // Parsing has a node/depth budget and yields between tables.
                     break;
                 } else if (!providers.isEmpty()) {
@@ -256,15 +262,16 @@ public final class ItemGuideService {
                 if (IimGuideConfig.denied(dependency) || (restrictedNamespace && !IimGuideConfig.allowedNamespace(dependency))) return;
             }
             List<Evidence> sources = index.computeIfAbsent(item, ignored -> new ArrayList<>());
+            if (seenSources.computeIfAbsent(item, ignored -> new HashSet<>()).contains(source)) return;
             if (sources.size() >= GuideNetwork.MAX_ITEM_SOURCES) { incomplete = true; return; }
-            if (sources.stream().anyMatch(existing -> existing.source.equals(source))) return;
+            seenSources.get(item).add(source);
             sources.add(new Evidence(source, Set.copyOf(dependencies), restrictedNamespace)); sourceCount++;
         }
 
         void finish() {
             if (ready) return;
             ready = true;
-            tables.clear(); tags.clear(); providers.clear();
+            tables.clear(); tags.clear(); providers.clear(); seenSources.clear();
             Iim.LOGGER.info("IIM_GUIDE_INDEX_READY: recipes={} tables={} associations={} incomplete={} failures={} activeModifiers={} scanCpuMs={} elapsedTicks={}",
                 recipeCount, tableCount, sourceCount, incomplete, failures, modifierCount,
                 scanNanos / 1_000_000.0, server.getTickCount() - createdTick);

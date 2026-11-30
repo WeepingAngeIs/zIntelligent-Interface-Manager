@@ -20,6 +20,11 @@ public final class LootIndexGameTests {
     private static final ResourceLocation ROOT = ResourceLocation.parse("minecraft:chests/parser_fixture");
     private LootIndexGameTests() {}
 
+    private static RuntimeLootIndex.Result inspect(String json) {
+        JsonObject table = JsonParser.parseString(json).getAsJsonObject();
+        return RuntimeLootIndex.inspect(ROOT, Map.of(ROOT, table), id -> List.of(), id -> true);
+    }
+
     @GameTest(template = "empty", templateNamespace = "iim_test", timeoutTicks = 30)
     public static void alternativesAndSequencesDoNotInventReachableEntries(GameTestHelper helper) {
         RuntimeLootIndex.Result alternatives = inspect("""
