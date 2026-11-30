@@ -16,8 +16,9 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * Conservative inspection of CODEC-encoded, already loaded tables. This never evaluates random
  * loot or creates a made-up LootContext. Unknown item-changing functions are deliberately omitted.
+ * Public for isolated test-module access; this internal parser is not a stable integration API.
  */
-final class RuntimeLootIndex {
+public final class RuntimeLootIndex {
     private static final int MAX_NODES = 2048, MAX_DEPTH = 12, MAX_TAG_ITEMS = 256, MAX_RESULTS = 1024;
     private static final Set<String> IDENTITY_PRESERVING_FUNCTIONS = Set.of(
         "minecraft:set_count", "minecraft:limit_count", "minecraft:apply_bonus", "minecraft:explosion_decay",
@@ -32,8 +33,8 @@ final class RuntimeLootIndex {
         "minecraft:filtered", "minecraft:reference", "minecraft:sequence"
     );
 
-    record Found(ResourceLocation item, String detail, Set<ResourceLocation> dependencies) {}
-    record Result(List<Found> entries, boolean incomplete) {}
+    public record Found(ResourceLocation item, String detail, Set<ResourceLocation> dependencies) {}
+    public record Result(List<Found> entries, boolean incomplete) {}
     private record Context(List<String> notes, Set<ResourceLocation> dependencies,
                            ResourceLocation forcedItem, boolean enchanted, boolean blocked) {
         static Context empty() { return new Context(List.of(), Set.of(), null, false, false); }
@@ -53,7 +54,7 @@ final class RuntimeLootIndex {
         this.tables = tables; this.tags = tags; this.disclosed = disclosed;
     }
 
-    static Result inspect(ResourceLocation root, Map<ResourceLocation, JsonObject> tables,
+    public static Result inspect(ResourceLocation root, Map<ResourceLocation, JsonObject> tables,
                           Function<ResourceLocation, List<ResourceLocation>> tags,
                           Predicate<ResourceLocation> disclosed) {
         RuntimeLootIndex parser = new RuntimeLootIndex(tables, tags, disclosed);
