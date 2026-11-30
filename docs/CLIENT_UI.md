@@ -1,0 +1,85 @@
+# Client interface and integration contract
+
+## Opening and navigating
+
+IIM starts collapsed on each newly opened container. Its original branching-card icon and **Show Recipes** button appear only where IIM can establish a free region. The default button color is pastel violet. The palette button cycles four colors; `config/iim-client.json` accepts any six-digit `#RRGGBB` value in `buttonColor`.
+
+**Alt+R** opens or collapses IIM while a container is open. The binding can be changed in Minecraft's Controls menu. It is also the opener for an unknown custom screen, an extremely constrained layout, or a pack with another recipe viewer still installed.
+
+| Control | Result |
+| --- | --- |
+| Search | Item names and registry IDs; `@cobblemon` filters the namespace. |
+| Category row | Cycle All, Favorites, Blocks, Food, Equipment, Other. Right click cycles backward. |
+| Left click an item | Recipes producing that item, from the current server data. |
+| Right click an item | Recipes using that item. |
+| Middle click / F | Toggle a favorite for that registry item ID. |
+| R / U | Recipes / uses for the hovered or keyboard-selected item. |
+| Get / G | **How to get this item**, the permission-filtered Item Guide. |
+| Tab / Ctrl+F | Switch search/grid focus or focus search. |
+| Arrows / Page Up / Page Down / Enter | Navigate the grid and open a keyboard-selected item. |
+| Mouse wheel / footer arrows | Change item, recipe or guide pages. |
+| `[]` | Toggle the larger dedicated recipe view and safe docking. |
+| `<>` | Prefer the opposite side, where it fits safely. |
+| `x` / Escape / Alt+R | Collapse and return to the same underlying menu. |
+
+The Item Guide has its own source filter, including `@namespace`, source IDs, recipe/chest/mob kinds, source text and uncertainty labels. It does not assert that an item is unobtainable when the server exposes no known sources. Disabled, permission-denied, loading and unavailable states are distinct. Active guide responses are refreshed periodically and invalidated on recipe changes; the server also invalidates subscribed results on its reload/config change paths.
+
+The item grid renders at most 80 visible icons, never every item model during indexing. A search result footer tooltip reports measured search-compute time and request-to-first-paint time. The runtime log records item-metadata wall time, active capture time and maximum observed slice; it never logs the search query.
+
+The initial item browser indexes each registered item's default stack, not every creative-tab or component/NBT variant. Recipe cards retain the actual server-supplied ingredient/output stacks. Recipes and uses are grouped by registry item ID, so items such as potion variants share an item-level list; inspect the displayed stack tooltips and ingredient notes for the exact variant. Filling still relies on the server's exact ingredient rules.
+
+## Layout guarantees and boundaries
+
+The pure `LayoutPlanner` tries available full-width space, then compact space, then an explicitly permitted complete host move. It falls back to the dedicated view if it cannot establish a safe fit. Preferred side is a preference, not permission to cover a control. Geometry is reevaluated on open/click, screen initialization and viewport/layout changes, including resize and GUI-scale/fullscreen reinitialization.
+
+Known vanilla backgrounds, visible out-of-panel widgets, the potential native recipe-book footprint and inventory-effect space are reserved. The default integration assumes **no free side region** when EMI, JEI or REI is installed. This permits the initial IIM test to coexist conservatively without removing those mods; it is not a claim that arbitrary third-party overlay/input hooks have been runtime-tested.
+
+Complete host movement is implemented only for the exact vanilla `ContainerScreen`, `HopperScreen`, `ShulkerBoxScreen` and `DispenserScreen` classes when no foreign child controllers have been attached. Their native `leftPos` drives the background, relative slots, hover checks and click targets together. Original placement is restored on collapse; native reinitialization is recognized so stale positions are not reapplied after resize. A custom subclass does not inherit this trust.
+
+The other known vanilla screens can dock in existing confirmed space but are not automatically repositioned. In particular, recipe-book screens are not moved by setting only their inventory origin.
+
+### Anya Storage / Storage Plus
+
+The inspected Storage Plus source has the exact screen class `dev.anya.storage.Client$Screen`. It reflows a private `StorageGrid.Layout` every render/tick/click and performs custom scaled hit testing. Its `removed()` method retires the screen/session and clears client interior state.
+
+IIM therefore uses a dedicated modal view **inside the existing screen instance**. It does not call `Minecraft.setScreen`, the parent screen's `removed()`, `onClose()`, or any menu-close packet to open/return from the recipe view. Search, scroll and the server menu remain owned by Storage Plus. IIM cancels the parent's drawing/input while its dedicated view is active and renders its own surface after normal screen overlay handlers.
+
+This is an explicit compatibility fallback, not a claim of Storage Plus automatic repositioning. A complete Storage Plus adapter remains a later opt-in integration that must coordinate its actual layout and hit testing.
+
+Unknown screens use the same lifecycle-preserving fallback. If no safe opener region is known, they use the configurable key rather than receiving an arbitrary button over their controls. At extremely small view sizes, IIM keeps Back/collapse accessible and explains when a full recipe grid cannot fit. It does not rearrange a shaped recipe into a different pattern to fit a narrow drawer.
+
+## Server authority and filling
+
+Live recipes clear on disconnect and reload invalidation. Cached display snapshots are reused only after the current server confirms their generation and content hash; cache scope also includes server identity. Resource/language changes invalidate metadata caches. Registry item-name indexing remains reusable across ordinary rejoins in the same game process.
+
+Filling sends only a recipe ID, menu ID and confirmed catalog generation. It never sends desired ItemStacks or client inventory deltas. The server verifies the current recipe and handles the native recipe-book placement. The client exposes filling only for supported exact vanilla player/table crafting menus and a current authoritative catalog. Result, cursor and crafting-grid contents must be empty and the recipe must be unlocked. Other workstations show Manual transfer. Clear server feedback includes missing ingredients or the reason filling was refused.
+
+Without the IIM server protocol, the client incrementally describes the recipes Minecraft actually synced, with a read-only status. Extra server brewing and automatic fill require the server protocol. Examples for unsupported or dynamic recipes are labeled and are never offered as automatic fills.
+
+## Built-in extension points
+
+`dev.anya.iim.client.api.ScreenSpaces` is a client-side API shipped in the same JAR:
+
+- `register(exactScreenClass, adapter)` supplies certified natural bounds and, optionally, a complete placement transaction.
+- `reserve(screen -> rectangles)` reserves regions occupied by another integration.
+- `Adapter.measure` must describe the natural unshifted bounds covering all controls.
+- `Adapter.place` must move rendering, slots, widgets, tooltip coordinates and every input target together, without replacing or closing the menu.
+- `Adapter.restore` must restore geometry while preserving the screen's search, focus and scroll context.
+
+An integration should live in the owning mod where practical. Merely setting an unknown screen's `leftPos` or moving its texture is not a valid adapter. Failure to measure or place safely falls back to the dedicated view.
+
+Recipe-display and Item Guide provider APIs are separate common/server APIs; their contracts are documented with their source. Loading the dedicated server does not load the client UI entry point.
+
+## Verification boundaries
+
+Pure geometry tests and hosted compilation cover the checks listed by the final Actions run. They do not establish full-pack screen compatibility, FPS, input alignment or live ingredient behavior.
+
+The remaining runtime matrix includes: actual Storage Plus views (storage/backpack/permissions), an unknown custom menu, vanilla recipe-book open/closed states, all GUI scales, fullscreen and repeated resize, item dragging/cursor cases, controller/focus navigation, EMI/JEI coexistence, reconnect and resource/datapack reload, and startup/rejoin/search measurements in the complete pack. No world or installed viewer was modified to write this implementation.
+
+## API evidence used
+
+- NeoForge 1.21.1 [`ScreenEvent`](https://github.com/NeoForged/NeoForge/blob/1.21.1/src/main/java/net/neoforged/neoforge/client/event/ScreenEvent.java): cancellable input/render lifecycle.
+- NeoForge 1.21.1 [`ClientHooks.drawScreenInternal`](https://github.com/NeoForged/NeoForge/blob/1.21.1/src/main/java/net/neoforged/neoforge/client/ClientHooks.java): Render.Post still fires when Render.Pre is cancelled.
+- NeoForge 1.21.1 [`AbstractContainerScreen` patch](https://github.com/NeoForged/NeoForge/blob/1.21.1/patches/net/minecraft/client/gui/screens/inventory/AbstractContainerScreen.java.patch): public panel bounds/slot access and native coordinate usage.
+- NeoForge 1.21.1 [`RecipesUpdatedEvent`](https://github.com/NeoForged/NeoForge/blob/1.21.1/src/main/java/net/neoforged/neoforge/client/event/RecipesUpdatedEvent.java): server recipe synchronization notification.
+- NeoForge 1.21.1 [key-mapping documentation](https://docs.neoforged.net/docs/1.21.1/misc/keymappings/): GUI key handling through ScreenEvent.

@@ -13,7 +13,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 /** Optional, bounded protocol; the dedicated server never loads a client screen class. */
 public final class GuideNetwork {
     public static final int PAGE_SIZE = 12;
-    public static final int MAX_ITEM_SOURCES = 4096;
+    public static final int MAX_ITEM_SOURCES = 512;
     public static final int MAX_PAGES = (MAX_ITEM_SOURCES + PAGE_SIZE - 1) / PAGE_SIZE;
     private static Consumer<GuidePage> receiver = ignored -> {};
     private GuideNetwork() {}

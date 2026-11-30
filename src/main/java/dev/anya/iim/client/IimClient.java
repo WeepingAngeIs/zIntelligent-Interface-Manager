@@ -31,6 +31,8 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Physical-client entry point: dedicated servers never load Minecraft GUI classes. */
 @Mod(value = "iim", dist = Dist.CLIENT)
@@ -57,6 +59,7 @@ public final class IimClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::drag);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::scroll);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::key);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::keyRelease);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::character);
         IimNetwork.setClientReceiver(ClientCatalog.INSTANCE::page, ClientCatalog.INSTANCE::result);
         GuideNetwork.setClientReceiver(ClientGuide.INSTANCE::page);
@@ -114,18 +117,20 @@ public final class IimClient {
         s.refresh();
         if (s.expanded) {
             boolean handled = s.panel.click(event.getMouseX(), event.getMouseY(), event.getButton());
-            if (handled || !s.plan.docked()) event.setCanceled(true);
+            if (handled || !s.plan.docked()) { s.blockedMouse.add(event.getButton()); event.setCanceled(true); }
         } else if (s.opener != null && s.opener.contains(event.getMouseX(), event.getMouseY()) && event.getButton() == 0) {
-            s.open(); event.setCanceled(true);
+            s.blockedMouse.add(event.getButton()); s.open(); event.setCanceled(true);
         }
     }
     private void release(ScreenEvent.MouseButtonReleased.Pre event) {
         Session s = session(event.getScreen());
-        if (s != null && s.expanded && (!s.plan.docked() || s.plan.panel().contains(event.getMouseX(), event.getMouseY()))) event.setCanceled(true);
+        if (s != null && (s.blockedMouse.remove(event.getButton())
+                || s.expanded && (!s.plan.docked() || s.plan.panel().contains(event.getMouseX(), event.getMouseY())))) event.setCanceled(true);
     }
     private void drag(ScreenEvent.MouseDragged.Pre event) {
         Session s = session(event.getScreen());
-        if (s != null && s.expanded && (!s.plan.docked() || s.plan.panel().contains(event.getMouseX(), event.getMouseY()))) event.setCanceled(true);
+        if (s != null && (s.blockedMouse.contains(event.getMouseButton())
+                || s.expanded && (!s.plan.docked() || s.plan.panel().contains(event.getMouseX(), event.getMouseY())))) event.setCanceled(true);
     }
     private void scroll(ScreenEvent.MouseScrolled.Pre event) {
         Session s = session(event.getScreen());
@@ -134,10 +139,26 @@ public final class IimClient {
     private void key(ScreenEvent.KeyPressed.Pre event) {
         Session s = session(event.getScreen()); if (s == null) return;
         if (SHOW.isActiveAndMatches(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))) {
+            s.blockedKeys.add(event.getKeyCode());
+            if (!s.expanded) {
+                long window = Minecraft.getInstance().getWindow().getWindow();
+                for (int button = 0; button <= 2; button++) if (GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS) {
+                    if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.displayClientMessage(
+                            Component.literal("Release the mouse before opening IIM."), true);
+                    event.setCanceled(true); return;
+                }
+            }
             if (s.expanded) s.close(); else s.open();
             event.setCanceled(true); return;
         }
-        if (s.expanded && (s.panel.key(event.getKeyCode(), event.getScanCode(), event.getModifiers()) || !s.plan.docked())) event.setCanceled(true);
+        if (s.expanded && (s.panel.key(event.getKeyCode(), event.getScanCode(), event.getModifiers()) || !s.plan.docked())) {
+            s.blockedKeys.add(event.getKeyCode()); event.setCanceled(true);
+        }
+    }
+    private void keyRelease(ScreenEvent.KeyReleased.Pre event) {
+        Session s = session(event.getScreen());
+        if (s != null && (s.blockedKeys.remove(event.getKeyCode())
+                || s.expanded && (!s.plan.docked() || s.panel.focused()))) event.setCanceled(true);
     }
     private void character(ScreenEvent.CharacterTyped.Pre event) {
         Session s = session(event.getScreen());
@@ -152,6 +173,8 @@ public final class IimClient {
         private Rect opener;
         private boolean expanded;
         private boolean forceSeparate;
+        private final Set<Integer> blockedKeys = new HashSet<>();
+        private final Set<Integer> blockedMouse = new HashSet<>();
         private boolean placed;
         private Rect target;
         private ScreenSpaces.Space lastSpace;

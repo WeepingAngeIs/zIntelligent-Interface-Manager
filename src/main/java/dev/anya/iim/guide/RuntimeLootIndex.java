@@ -18,7 +18,7 @@ import net.minecraft.resources.ResourceLocation;
  * loot or creates a made-up LootContext. Unknown item-changing functions are deliberately omitted.
  */
 final class RuntimeLootIndex {
-    private static final int MAX_NODES = 2048, MAX_DEPTH = 12, MAX_TAG_ITEMS = 256;
+    private static final int MAX_NODES = 2048, MAX_DEPTH = 12, MAX_TAG_ITEMS = 256, MAX_RESULTS = 1024;
     private static final Set<String> IDENTITY_PRESERVING_FUNCTIONS = Set.of(
         "minecraft:set_count", "minecraft:limit_count", "minecraft:apply_bonus", "minecraft:explosion_decay",
         "minecraft:looting_enchant", "minecraft:enchanted_count_increase", "minecraft:set_damage",
@@ -45,7 +45,7 @@ final class RuntimeLootIndex {
     private final List<Found> found = new ArrayList<>();
     private final Set<String> seen = new HashSet<>();
     private int nodes;
-    private boolean incomplete;
+    private boolean incomplete, exhausted;
 
     private RuntimeLootIndex(Map<ResourceLocation, JsonObject> tables,
                              Function<ResourceLocation, List<ResourceLocation>> tags,
@@ -62,7 +62,8 @@ final class RuntimeLootIndex {
     }
 
     private boolean budget(int depth) {
-        if (++nodes > MAX_NODES || depth > MAX_DEPTH) { incomplete = true; return false; }
+        if (exhausted) return false;
+        if (++nodes > MAX_NODES || depth > MAX_DEPTH) { incomplete = true; exhausted = true; return false; }
         return true;
     }
 
@@ -77,14 +78,18 @@ final class RuntimeLootIndex {
             inherited.forcedItem, inherited.enchanted, inherited.blocked));
         if (!context.blocked) {
             for (JsonElement element : array(table, "pools")) {
-                if (!element.isJsonObject() || !budget(depth + 1)) { incomplete = true; continue; }
+                if (!budget(depth + 1)) break;
+                if (!element.isJsonObject()) { incomplete = true; continue; }
                 JsonObject pool = element.getAsJsonObject();
                 if (certainZero(pool.get("rolls")) && certainZeroOrAbsent(pool.get("bonus_rolls"))) continue;
                 Context poolContext = decorate(pool, context);
                 if (poolContext.blocked) continue;
                 poolContext = note(poolContext, "Pool rolls: " + numberDescription(pool.get("rolls")));
-                for (JsonElement entry : array(pool, "entries")) if (entry.isJsonObject())
-                    entry(entry.getAsJsonObject(), poolContext, visiting, depth + 2);
+                for (JsonElement entry : array(pool, "entries")) {
+                    if (exhausted) break;
+                    if (entry.isJsonObject()) entry(entry.getAsJsonObject(), poolContext, visiting, depth + 2);
+                    else if (!budget(depth + 2)) break;
+                }
             }
         }
         visiting.remove(id);
@@ -95,12 +100,16 @@ final class RuntimeLootIndex {
         Context context = decorate(table, inherited);
         if (context.blocked) return;
         for (JsonElement poolElement : array(table, "pools")) {
+            if (!budget(depth + 1)) break;
             if (!poolElement.isJsonObject()) { incomplete = true; continue; }
             JsonObject pool = poolElement.getAsJsonObject();
             if (certainZero(pool.get("rolls")) && certainZeroOrAbsent(pool.get("bonus_rolls"))) continue;
             Context poolContext = decorate(pool, context);
-            for (JsonElement value : array(pool, "entries")) if (value.isJsonObject())
-                entry(value.getAsJsonObject(), poolContext, visiting, depth + 1);
+            for (JsonElement value : array(pool, "entries")) {
+                if (exhausted) break;
+                if (value.isJsonObject()) entry(value.getAsJsonObject(), poolContext, visiting, depth + 1);
+                else if (!budget(depth + 1)) break;
+            }
         }
     }
 
@@ -120,7 +129,7 @@ final class RuntimeLootIndex {
                 List<ResourceLocation> items = tags.apply(tag);
                 if (items.size() > MAX_TAG_ITEMS) incomplete = true;
                 Context tagContext = note(context, "Current item tag membership");
-                for (int i = 0; i < Math.min(items.size(), MAX_TAG_ITEMS); i++) emit(items.get(i), tagContext);
+                for (int i = 0; i < Math.min(items.size(), MAX_TAG_ITEMS) && !exhausted; i++) emit(items.get(i), tagContext);
             }
             case "minecraft:loot_table" -> {
                 JsonElement value = object.has("value") ? object.get("value") : object.get("name");
@@ -131,8 +140,20 @@ final class RuntimeLootIndex {
             }
             case "minecraft:alternatives", "minecraft:group", "minecraft:sequence" -> {
                 Context composite = note(context, "Entry selection rules apply");
-                for (JsonElement child : array(object, "children")) if (child.isJsonObject())
-                    entry(child.getAsJsonObject(), composite, visiting, depth + 1);
+                for (JsonElement child : array(object, "children")) {
+                    if (exhausted) break;
+                    if (!child.isJsonObject()) { if (!budget(depth + 1)) break; incomplete = true; continue; }
+                    JsonObject branch = child.getAsJsonObject();
+                    int success = expansionTruth(branch, depth + 1);
+                    if (type.equals("minecraft:sequence") && success == -1) break;
+                    entry(branch, composite, visiting, depth + 1);
+                    if (type.equals("minecraft:alternatives") && success == 1) break;
+                    if (type.equals("minecraft:alternatives") && success == 0 && array(branch, "conditions").isEmpty()) {
+                        // A nested/custom expansion can consume the alternative even without producing an item.
+                        // Do not advertise a possibly unreachable fallback when its success contract is unknown.
+                        incomplete = true; break;
+                    }
+                }
             }
             case "minecraft:empty" -> { }
             default -> incomplete = true;
@@ -143,6 +164,7 @@ final class RuntimeLootIndex {
         if (inherited.blocked) return inherited;
         Context context = inherited;
         for (JsonElement condition : array(object, "conditions")) {
+            if (!budget(0)) return blocked(context);
             if (truth(condition) == -1) return blocked(context);
             if (condition.isJsonObject()) {
                 String type = string(condition.getAsJsonObject(), "condition");
@@ -153,6 +175,7 @@ final class RuntimeLootIndex {
         ResourceLocation forced = context.forcedItem;
         boolean enchanted = context.enchanted;
         for (JsonElement functionElement : array(object, "functions")) {
+            if (!budget(0)) return blocked(context);
             if (!functionElement.isJsonObject()) { incomplete = true; return blocked(context); }
             JsonObject function = functionElement.getAsJsonObject();
             String type = string(function, "function");
@@ -160,6 +183,7 @@ final class RuntimeLootIndex {
             if (type.equals("minecraft:set_item")) {
                 ResourceLocation replacement = resource(function.get("item"));
                 if (replacement == null || !unconditional) { incomplete = true; return blocked(context); }
+                if (enchanted) { incomplete = true; return blocked(context); }
                 // Outer pool/table functions run after entry functions, so their replacement wins.
                 if (inherited.forcedItem == null) forced = replacement;
             } else if (!IDENTITY_PRESERVING_FUNCTIONS.contains(type)) {
@@ -170,10 +194,14 @@ final class RuntimeLootIndex {
                 incomplete = true; return blocked(context);
             } else {
                 if (type.equals("minecraft:set_count") && unconditional && certainZero(function.get("count"))
-                        && !booleanValue(function.get("add"))) return blocked(context);
+                        && !booleanValue(function.get("add"))) {
+                    // A later/outer function may restore the count. Omit this unsupported chain,
+                    // not a purported certainly-disabled source, until count-function composition exists.
+                    incomplete = true; return blocked(context);
+                }
                 if (type.equals("minecraft:enchant_randomly") || type.equals("minecraft:enchant_with_levels")) {
                     // A conditional enchantment could leave a book unchanged. Do not pick one identity.
-                    if (!unconditional) { incomplete = true; return blocked(context); }
+                    if (!unconditional || forced != null) { incomplete = true; return blocked(context); }
                     enchanted = true;
                 }
                 context = note(context, "Function: " + shortName(type));
@@ -183,11 +211,15 @@ final class RuntimeLootIndex {
     }
 
     private void emit(ResourceLocation original, Context context) {
+        if (!budget(0)) return;
+        if (found.size() >= MAX_RESULTS) { incomplete = true; exhausted = true; return; }
         if (original == null || context.blocked) return;
         ResourceLocation item = context.forcedItem == null ? original : context.forcedItem;
-        // Vanilla enchanting changes a plain book's item identity.
-        if (context.enchanted && item.equals(ResourceLocation.parse("minecraft:book")))
-            item = ResourceLocation.parse("minecraft:enchanted_book");
+        // Empty/inapplicable enchantment sets and function order can preserve or change a book.
+        // This adapter does not guess one identity; a dedicated function provider can handle it.
+        if (context.enchanted && item.equals(ResourceLocation.parse("minecraft:book"))) {
+            incomplete = true; return;
+        }
         String detail = String.join("; ", context.notes);
         String key = item + "|" + detail;
         if (seen.add(key)) found.add(new Found(item, detail, context.dependencies));
@@ -201,9 +233,9 @@ final class RuntimeLootIndex {
     private static Context blocked(Context c) { return new Context(c.notes, c.dependencies, c.forcedItem, c.enchanted, true); }
 
     /** -1: certainly false; 1: certainly true; 0: contextual/unknown. */
-    private static int truth(JsonElement value) { return truth(value, 0); }
-    private static int truth(JsonElement value, int depth) {
-        if (depth > MAX_DEPTH) return 0;
+    private int truth(JsonElement value) { return truth(value, 0); }
+    private int truth(JsonElement value, int depth) {
+        if (!budget(depth)) return 0;
         if (value == null || !value.isJsonObject()) return 0;
         JsonObject condition = value.getAsJsonObject();
         String type = string(condition, "condition");
@@ -215,6 +247,7 @@ final class RuntimeLootIndex {
         if (type.equals("minecraft:all_of") || type.equals("minecraft:any_of")) {
             boolean all = type.equals("minecraft:all_of"), unknown = false;
             for (JsonElement term : array(condition, "terms")) {
+                if (exhausted) return 0;
                 int result = truth(term, depth + 1);
                 if (all && result == -1) return -1;
                 if (!all && result == 1) return 1;
@@ -223,6 +256,23 @@ final class RuntimeLootIndex {
             return unknown ? 0 : all ? 1 : -1;
         }
         return 0;
+    }
+
+    /** Expansion is separate from item generation: an unconditional empty entry can stop alternatives. */
+    private int expansionTruth(JsonObject entry, int depth) {
+        if (!budget(depth)) return 0;
+        boolean contextual = false;
+        for (JsonElement condition : array(entry, "conditions")) {
+            if (exhausted) return 0;
+            int value = truth(condition, depth + 1);
+            if (value == -1) return -1;
+            contextual |= value == 0;
+        }
+        if (contextual) return 0;
+        return switch (string(entry, "type")) {
+            case "minecraft:item", "minecraft:empty", "minecraft:loot_table", "minecraft:dynamic" -> 1;
+            default -> 0;
+        };
     }
 
     private static JsonArray array(JsonObject object, String field) {
@@ -244,28 +294,32 @@ final class RuntimeLootIndex {
     private static boolean booleanValue(JsonElement value) {
         try { return value != null && value.getAsBoolean(); } catch (RuntimeException ignored) { return false; }
     }
-    private static boolean certainZeroOrAbsent(JsonElement value) { return value == null || certainZero(value); }
-    private static boolean certainZero(JsonElement value) {
+    private boolean certainZeroOrAbsent(JsonElement value) { return value == null || certainZero(value); }
+    private boolean certainZero(JsonElement value) { return certainZero(value, 0); }
+    private boolean certainZero(JsonElement value, int depth) {
+        if (!budget(depth)) return false;
         if (value == null) return false;
         try {
             if (value.isJsonPrimitive()) return value.getAsDouble() <= 0;
             if (value.isJsonObject()) {
                 JsonObject number = value.getAsJsonObject();
                 String type = string(number, "type");
-                if (type.equals("minecraft:constant")) return certainZero(number.get("value"));
-                if (type.equals("minecraft:uniform")) return certainZero(number.get("max"));
+                if (type.equals("minecraft:constant")) return certainZero(number.get("value"), depth + 1);
+                if (type.equals("minecraft:uniform")) return certainZero(number.get("max"), depth + 1);
             }
         } catch (RuntimeException ignored) { }
         return false;
     }
-    private static String numberDescription(JsonElement value) {
+    private String numberDescription(JsonElement value) { return numberDescription(value, 0); }
+    private String numberDescription(JsonElement value, int depth) {
+        if (!budget(depth)) return "context dependent";
         if (value == null) return "context dependent";
         if (value.isJsonPrimitive()) return value.getAsString();
         if (value.isJsonObject()) {
             JsonObject number = value.getAsJsonObject();
             if (string(number, "type").equals("minecraft:uniform"))
-                return numberDescription(number.get("min")) + " to " + numberDescription(number.get("max"));
-            if (string(number, "type").equals("minecraft:constant")) return numberDescription(number.get("value"));
+                return numberDescription(number.get("min"), depth + 1) + " to " + numberDescription(number.get("max"), depth + 1);
+            if (string(number, "type").equals("minecraft:constant")) return numberDescription(number.get("value"), depth + 1);
         }
         return "context dependent";
     }

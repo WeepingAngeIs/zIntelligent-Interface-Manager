@@ -99,7 +99,7 @@ final class RecipePanel {
         if (awaitingPaint) { displayedLatencyMs = (System.nanoTime() - queryStarted) / 1_000_000.0; awaitingPaint = false; }
         hits.clear(); hovered = ItemStack.EMPTY; tip = "";
         frame(g, bounds, BACK, accent());
-        if (bounds.width() < 100 || bounds.height() < 140) {
+        if (bounds.width() < 130 || bounds.height() < 140) {
             button(g, new Rect(bounds.x() + 3, bounds.y() + 3, Math.max(1, bounds.width() - 6), 18), "Back", collapse, null, "Return to the same menu", mx, my);
             if (bounds.width() > 70 && bounds.height() > 55) text(g, "Enlarge window", bounds.x() + 4, bounds.y() + 28, MUTED, bounds.width() - 8);
             return;

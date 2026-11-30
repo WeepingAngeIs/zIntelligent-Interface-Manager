@@ -56,7 +56,7 @@ public final class ItemIndex {
     }
 
     public void tick() {
-        if (complete || Minecraft.getInstance().level == null) return;
+        if (complete || Minecraft.getInstance().level == null || Minecraft.getInstance().getOverlay() != null) return;
         if (remaining == null) { remaining = BuiltInRegistries.ITEM.iterator(); started = System.nanoTime(); }
         long sliceStarted = System.nanoTime();
         long deadline = sliceStarted + 1_000_000L;

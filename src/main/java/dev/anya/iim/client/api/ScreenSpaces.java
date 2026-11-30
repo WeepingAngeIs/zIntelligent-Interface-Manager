@@ -98,6 +98,10 @@ public final class ScreenSpaces {
         return new Space(new Rect(0, 0, screen.width, screen.height), List.of(), false, note);
     }
     private static Space vanillaSpace(AbstractContainerScreen<?> screen, Rect host) {
+        for (var slot : screen.getMenu().slots) {
+            if (slot.isActive() && (slot.x - 1 < 0 || slot.y - 1 < 0 || slot.x + 17 > host.width() || slot.y + 17 > host.height()))
+                return new Space(host, List.of(), false, "This menu has slots outside its certified background; use the separate recipe view.");
+        }
         List<Rect> occupied = new ArrayList<>();
         for (var child : screen.children()) {
             if (child instanceof AbstractWidget widget && widget.visible) {

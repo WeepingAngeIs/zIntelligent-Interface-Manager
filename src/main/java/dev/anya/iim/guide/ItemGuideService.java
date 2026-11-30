@@ -43,6 +43,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public final class ItemGuideService {
     private static final Map<MinecraftServer, State> STATES = new WeakHashMap<>();
+    private static final long MAX_TABLE_BYTES = 128 * 1024, MAX_TABLE_CACHE_BYTES = 8L * 1024 * 1024;
     private static long nextGeneration = System.currentTimeMillis();
     private static boolean registered;
     private ItemGuideService() {}
@@ -142,7 +143,7 @@ public final class ItemGuideService {
         Iterator<DisplayRecipe> recipes = List.<DisplayRecipe>of().iterator();
         Iterator<ResourceLocation> tableIds = List.<ResourceLocation>of().iterator();
         Iterator<Map.Entry<ResourceLocation, JsonObject>> roots;
-        long recipeGeneration, scanNanos, workSteps;
+        long recipeGeneration, scanNanos, workSteps, tableCacheBytes;
         int sourceCount, tableCount, recipeCount, failures, modifierCount = -1;
         boolean started, ready, incomplete;
 
@@ -190,7 +191,13 @@ public final class ItemGuideService {
                         LootTable table = server.reloadableRegistries().getLootTable(ResourceKey.create(Registries.LOOT_TABLE, id));
                         JsonElement encoded = LootTable.DIRECT_CODEC.encodeStart(
                             RegistryOps.create(JsonOps.INSTANCE, server.registries().compositeAccess()), table).result().orElse(null);
-                        if (encoded != null && encoded.isJsonObject()) tables.put(id, encoded.getAsJsonObject());
+                        if (encoded != null && encoded.isJsonObject()) {
+                            // Bound retained codec output without allocating a second serialized string.
+                            long bytes = jsonByteUpperBound(encoded, MAX_TABLE_BYTES, 0, new int[] {4096});
+                            if (bytes <= MAX_TABLE_BYTES && tableCacheBytes + bytes <= MAX_TABLE_CACHE_BYTES) {
+                                tables.put(id, encoded.getAsJsonObject()); tableCacheBytes += bytes;
+                            } else incomplete = true;
+                        }
                         else { failures++; incomplete = true; }
                     } catch (RuntimeException failure) { failures++; incomplete = true; }
                     // A foreign serializer is not preemptible: at most one table encode per tick.
@@ -303,6 +310,27 @@ public final class ItemGuideService {
     private static boolean publicTableId(ResourceLocation id) {
         return IimGuideConfig.allowedNamespace(id) && !IimGuideConfig.denied(id)
             && (id.getPath().startsWith("chests/") || id.getPath().startsWith("entities/"));
+    }
+
+    /** Conservative UTF-8 JSON size bound (including worst-case escaping); stops once over budget. */
+    private static long jsonByteUpperBound(JsonElement value, long remaining, int depth, int[] nodes) {
+        if (remaining < 0 || depth > 24 || --nodes[0] < 0) return MAX_TABLE_BYTES + 1;
+        if (value == null || value.isJsonNull()) return 4;
+        if (value.isJsonPrimitive()) return 2L + 6L * value.getAsString().length();
+        long size = 2;
+        if (value.isJsonArray()) {
+            for (JsonElement child : value.getAsJsonArray()) {
+                size += 1 + jsonByteUpperBound(child, remaining - size, depth + 1, nodes);
+                if (size > remaining) return size;
+            }
+        } else {
+            for (var entry : value.getAsJsonObject().entrySet()) {
+                size += 4L + 6L * entry.getKey().length();
+                size += jsonByteUpperBound(entry.getValue(), remaining - size, depth + 1, nodes);
+                if (size > remaining) return size;
+            }
+        }
+        return size;
     }
 
     /** Exact NeoForge 1.21.1 method, read once per reload; failure preserves uncertainty. */

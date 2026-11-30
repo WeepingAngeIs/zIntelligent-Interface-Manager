@@ -36,9 +36,14 @@ jobs:
         run: gradle --no-daemon --console=plain clean test assemble -PbuildId=${GITHUB_SHA::12}
       - name: Run real Cobblemon vitamin brewing GameTest
         run: |
-          gradle --no-daemon --console=plain runGameTestServer -PwithCobblemon=true -PbuildId=${GITHUB_SHA::12}
-          grep -F 'IIM_VITAMIN_CHECK_PASS:' run-gametest/logs/latest.log
-          grep -F 'IIM_FILL_CHECK_PASS:' run-gametest/logs/latest.log
+          set -o pipefail
+          gradle --no-daemon --console=plain runGameTestServer -PwithCobblemon=true -PbuildId=${GITHUB_SHA::12} | tee build/gametest-console.log
+          grep -F 'IIM_VITAMIN_CHECK_PASS:' build/gametest-console.log
+          grep -F 'IIM_FILL_CHECK_PASS:' build/gametest-console.log
+          grep -F 'IIM_GUIDE_CHECK_PASS:' build/gametest-console.log
+          grep -F 'IIM_PACK_RULE_CHECK_PASS:' build/gametest-console.log
+      - name: Verify the standalone JAR contains no test fixtures
+        run: python3 scripts/verify_artifact.py
       - name: Record exact artifact hashes
         if: success()
         run: |
@@ -63,6 +68,7 @@ jobs:
           path: |
             build/reports/tests/
             build/test-results/
+            build/gametest-console.log
             run-gametest/logs/latest.log
             run-gametest/*.xml
           if-no-files-found: warn

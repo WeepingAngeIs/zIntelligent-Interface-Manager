@@ -3,6 +3,7 @@ package dev.anya.iim.client;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.anya.iim.core.LayoutPlanner.Side;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.loading.FMLPaths;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
@@ -42,10 +43,13 @@ public final class ClientPreferences {
                 LOG.warn("IIM could not read local preferences; using defaults", failure);
             }
         }
-        if (settings.favorites == null) settings.favorites = new LinkedHashSet<>();
-        if (settings.favorites.size() > MAX_FAVORITES) {
-            settings.favorites = new LinkedHashSet<>(settings.favorites.stream().limit(MAX_FAVORITES).toList());
+        Set<String> clean = new LinkedHashSet<>();
+        if (settings.favorites != null) for (String id : settings.favorites) {
+            if (id == null || id.length() > 256 || ResourceLocation.tryParse(id) == null) continue;
+            clean.add(ResourceLocation.parse(id).toString());
+            if (clean.size() >= MAX_FAVORITES) break;
         }
+        settings.favorites = clean;
     }
 
     public Side side() { return "LEFT".equals(settings.preferredSide) ? Side.LEFT : Side.RIGHT; }
