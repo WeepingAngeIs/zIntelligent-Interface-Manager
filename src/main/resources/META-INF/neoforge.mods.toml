@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="iim"
+version="${mod_version}"
+displayName="Intelligent Interface Manager"
+authors="Anya"
+description='''An original recipe and item viewer with safe screen layouts, favorites, authoritative recipes, and validated crafting fill.'''
+
+[[dependencies.iim]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.249,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.iim]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"

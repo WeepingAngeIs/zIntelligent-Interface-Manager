@@ -1,0 +1,235 @@
+package dev.anya.iim.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.anya.iim.client.api.ScreenSpaces;
+import dev.anya.iim.core.LayoutPlanner;
+import dev.anya.iim.core.LayoutPlanner.Plan;
+import dev.anya.iim.core.LayoutPlanner.Rect;
+import dev.anya.iim.network.IimNetwork;
+import dev.anya.iim.guide.GuideNetwork;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RecipesUpdatedEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
+import net.neoforged.neoforge.client.settings.KeyModifier;
+import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Physical-client entry point: dedicated servers never load Minecraft GUI classes. */
+@Mod(value = "iim", dist = Dist.CLIENT)
+public final class IimClient {
+    private static final KeyMapping SHOW = new KeyMapping("key.iim.show_recipes", KeyConflictContext.GUI,
+            KeyModifier.ALT, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, "key.categories.iim");
+    private static Session active;
+    private static String language = "";
+
+    public IimClient(IEventBus modBus) {
+        modBus.addListener(this::keys);
+        modBus.addListener(this::reload);
+        NeoForge.EVENT_BUS.addListener(this::tick);
+        NeoForge.EVENT_BUS.addListener(this::initScreen);
+        NeoForge.EVENT_BUS.addListener(this::recipes);
+        NeoForge.EVENT_BUS.addListener(this::login);
+        NeoForge.EVENT_BUS.addListener(this::logout);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::renderPre);
+        // Render.Post fires even when Pre is cancelled. Draw our opaque dedicated
+        // view after normal overlay listeners, rather than relying on cancellation.
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::renderPost);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::mouse);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::release);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::drag);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::scroll);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::key);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::character);
+        IimNetwork.setClientReceiver(ClientCatalog.INSTANCE::page, ClientCatalog.INSTANCE::result);
+        GuideNetwork.setClientReceiver(ClientGuide.INSTANCE::page);
+    }
+    private void keys(RegisterKeyMappingsEvent event) { event.register(SHOW); }
+    private void reload(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((ResourceManagerReloadListener) resources ->
+                Minecraft.getInstance().execute(() -> { ItemIndex.INSTANCE.invalidate(); ClientCatalog.INSTANCE.invalidateMetadataCache(); }));
+    }
+    private void login(ClientPlayerNetworkEvent.LoggingIn event) { ClientCatalog.INSTANCE.connect(); ClientGuide.INSTANCE.clear(); }
+    private void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (active != null) active.close(); active = null;
+        ClientCatalog.INSTANCE.disconnect(); ClientGuide.INSTANCE.clear(); ClientPreferences.INSTANCE.save();
+    }
+    private void recipes(RecipesUpdatedEvent event) { ClientCatalog.INSTANCE.recipesUpdated(event.getRecipeManager()); ClientGuide.INSTANCE.clear(); }
+    private void tick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.options.languageCode.equals(language)) {
+            language = mc.options.languageCode; ItemIndex.INSTANCE.invalidate(); ClientCatalog.INSTANCE.invalidateMetadataCache();
+        }
+        Session session = session(mc.screen);
+        ClientGuide.INSTANCE.visible(session != null && session.expanded && session.panel.showingGuide());
+        ItemIndex.INSTANCE.tick(); ClientCatalog.INSTANCE.tick(); ClientGuide.INSTANCE.tick(); ClientPreferences.INSTANCE.tick();
+        if (session != null) { session.refresh(); if (session.expanded) session.panel.tick(); }
+    }
+    private void initScreen(ScreenEvent.Init.Post event) { Session s = session(event.getScreen()); if (s != null) s.reinitialized(); }
+    private static Session session(Screen screen) {
+        if (screen != Minecraft.getInstance().screen) return null;
+        if (active != null && active.screen != screen) { active.close(); active = null; }
+        if (!(screen instanceof AbstractContainerScreen<?> container)) return null;
+        if (active == null) active = new Session(container);
+        return active;
+    }
+    private void renderPre(ScreenEvent.Render.Pre event) {
+        Session s = session(event.getScreen());
+        if (s == null) return;
+        s.refresh();
+        if (s.expanded && !s.plan.docked()) event.setCanceled(true);
+    }
+    private void renderPost(ScreenEvent.Render.Post event) {
+        Session s = session(event.getScreen());
+        if (s == null) return;
+        s.refresh();
+        GuiGraphics g = event.getGuiGraphics();
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 1000);
+        if (s.expanded) {
+            if (!s.plan.docked()) g.fill(0, 0, s.screen.width, s.screen.height, 0xFF10121F);
+            s.panel.render(g, event.getMouseX(), event.getMouseY(), event.getPartialTick(), s.screen.getMenu().containerId);
+        } else s.drawOpener(g, event.getMouseX(), event.getMouseY());
+        g.pose().popPose();
+    }
+    private void mouse(ScreenEvent.MouseButtonPressed.Pre event) {
+        Session s = session(event.getScreen()); if (s == null) return;
+        s.refresh();
+        if (s.expanded) {
+            boolean handled = s.panel.click(event.getMouseX(), event.getMouseY(), event.getButton());
+            if (handled || !s.plan.docked()) event.setCanceled(true);
+        } else if (s.opener != null && s.opener.contains(event.getMouseX(), event.getMouseY()) && event.getButton() == 0) {
+            s.open(); event.setCanceled(true);
+        }
+    }
+    private void release(ScreenEvent.MouseButtonReleased.Pre event) {
+        Session s = session(event.getScreen());
+        if (s != null && s.expanded && (!s.plan.docked() || s.plan.panel().contains(event.getMouseX(), event.getMouseY()))) event.setCanceled(true);
+    }
+    private void drag(ScreenEvent.MouseDragged.Pre event) {
+        Session s = session(event.getScreen());
+        if (s != null && s.expanded && (!s.plan.docked() || s.plan.panel().contains(event.getMouseX(), event.getMouseY()))) event.setCanceled(true);
+    }
+    private void scroll(ScreenEvent.MouseScrolled.Pre event) {
+        Session s = session(event.getScreen());
+        if (s != null && s.expanded && (s.panel.scroll(event.getMouseX(), event.getMouseY(), event.getScrollDeltaY()) || !s.plan.docked())) event.setCanceled(true);
+    }
+    private void key(ScreenEvent.KeyPressed.Pre event) {
+        Session s = session(event.getScreen()); if (s == null) return;
+        if (SHOW.isActiveAndMatches(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))) {
+            if (s.expanded) s.close(); else s.open();
+            event.setCanceled(true); return;
+        }
+        if (s.expanded && (s.panel.key(event.getKeyCode(), event.getScanCode(), event.getModifiers()) || !s.plan.docked())) event.setCanceled(true);
+    }
+    private void character(ScreenEvent.CharacterTyped.Pre event) {
+        Session s = session(event.getScreen());
+        if (s != null && s.expanded && (s.panel.character(event.getCodePoint(), event.getModifiers()) || !s.plan.docked())) event.setCanceled(true);
+    }
+
+    /** One live session only: no map retaining old container screens or players. */
+    private static final class Session {
+        private final AbstractContainerScreen<?> screen;
+        private final RecipePanel panel;
+        private Plan plan;
+        private Rect opener;
+        private boolean expanded;
+        private boolean forceSeparate;
+        private boolean placed;
+        private Rect target;
+        private ScreenSpaces.Space lastSpace;
+        private int lastWidth = -1, lastHeight = -1;
+        private LayoutPlanner.Side lastSide;
+
+        private Session(AbstractContainerScreen<?> screen) {
+            this.screen = screen;
+            panel = new RecipePanel(this::close, () -> { ClientPreferences.INSTANCE.swapSide(); lastSpace = null; refresh(); },
+                    () -> { forceSeparate = !forceSeparate; lastSpace = null; refresh(); });
+            refresh();
+        }
+        private void open() {
+            expanded = true; lastSpace = null; refresh(); panel.opened();
+        }
+        private void reinitialized() { restore(); lastSpace = null; target = null; refresh(); }
+        private void close() {
+            expanded = false; forceSeparate = false; panel.closed();
+            restore(); lastSpace = null;
+        }
+        private void restore() {
+            if (placed) {
+                var adapter = ScreenSpaces.adapter(screen);
+                if (adapter != null) { try { adapter.restore(screen); } catch (RuntimeException ignored) {} }
+                placed = false; target = null;
+            }
+        }
+        private void refresh() {
+            ScreenSpaces.Space space = ScreenSpaces.measure(screen);
+            LayoutPlanner.Side preferred = ClientPreferences.INSTANCE.side();
+            if (space.equals(lastSpace) && screen.width == lastWidth && screen.height == lastHeight && preferred == lastSide) return;
+            lastSpace = space; lastWidth = screen.width; lastHeight = screen.height; lastSide = preferred;
+            var adapter = ScreenSpaces.adapter(screen);
+            boolean canShift = expanded && adapter != null && adapter.supportsRepositioning();
+            plan = LayoutPlanner.plan(screen.width, screen.height, space.host(), space.reserved(), preferred,
+                    space.trusted() && !forceSeparate, canShift && !forceSeparate, 224, 160, 170);
+            if (expanded && plan.docked() && plan.shiftX(space.host()) != 0) {
+                boolean accepted = false;
+                try { accepted = target != null && target.equals(plan.host()) || adapter != null && adapter.place(screen, plan.host()); }
+                catch (RuntimeException ignored) {}
+                if (accepted) { placed = true; target = plan.host(); }
+                else {
+                    restore();
+                    plan = LayoutPlanner.plan(screen.width, screen.height, space.host(), space.reserved(), preferred, false, false, 224, 160, 170);
+                }
+            } else restore();
+            panel.bounds(plan.panel(), space.explanation());
+            opener = space.trusted() ? findOpener(space) : null;
+        }
+        private Rect findOpener(ScreenSpaces.Space space) {
+            Rect host = space.host();
+            int width = Math.max(92, Minecraft.getInstance().font.width(Component.translatable("iim.show_recipes")) + 24);
+            List<Rect> candidates = new ArrayList<>();
+            if (ClientPreferences.INSTANCE.side() == LayoutPlanner.Side.RIGHT) {
+                candidates.add(new Rect(host.right() + 6, host.y(), width, 19));
+                candidates.add(new Rect(host.x() - width - 6, host.y(), width, 19));
+            } else {
+                candidates.add(new Rect(host.x() - width - 6, host.y(), width, 19));
+                candidates.add(new Rect(host.right() + 6, host.y(), width, 19));
+            }
+            candidates.add(new Rect(host.x(), host.y() - 24, width, 19));
+            candidates.add(new Rect(host.x(), host.bottom() + 5, width, 19));
+            candidates.add(new Rect(screen.width - width - 4, 4, width, 19));
+            candidates.add(new Rect(4, 4, width, 19));
+            for (Rect box : candidates) {
+                if (box.x() < 4 || box.y() < 4 || box.right() > screen.width - 4 || box.bottom() > screen.height - 4) continue;
+                if (!box.intersects(host) && space.reserved().stream().noneMatch(box::intersects)) return box;
+            }
+            return null;
+        }
+        private void drawOpener(GuiGraphics g, int mx, int my) {
+            if (opener == null) return;
+            int accent = ClientPreferences.INSTANCE.accent();
+            RecipePanel.frame(g, opener, opener.contains(mx, my) ? 0xFF433652 : 0xFF242137, accent);
+            RecipePanel.icon(g, opener.x() + 5, opener.y() + 5, accent);
+            g.drawString(Minecraft.getInstance().font, Component.translatable("iim.show_recipes"), opener.x() + 23, opener.y() + 6, 0xFFF1EDF8, false);
+            if (opener.contains(mx, my)) g.renderTooltip(Minecraft.getInstance().font,
+                    Component.literal("Show recipes (" + SHOW.getTranslatedKeyMessage().getString() + ")"), mx, my);
+        }
+    }
+}

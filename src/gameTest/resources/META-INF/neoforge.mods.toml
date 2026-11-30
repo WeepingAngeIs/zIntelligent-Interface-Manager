@@ -1,0 +1,30 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="iim_test"
+version="1.0.0"
+displayName="IIM Hosted Test Fixtures"
+description='''Isolated server integration tests. This mod is not included in the IIM deliverable.'''
+
+[[dependencies.iim_test]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.249,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.iim_test]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.iim_test]]
+modId="iim"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

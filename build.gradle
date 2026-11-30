@@ -1,0 +1,75 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+group = 'dev.anya.iim'
+version = providers.gradleProperty('mod_version').get() + providers.gradleProperty('buildId').map { '.' + it }.getOrElse('')
+base { archivesName = 'intelligent-interface-manager-1.21.1' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://www.cursemaven.com'
+        content { includeGroup 'curse.maven' }
+    }
+}
+
+sourceSets {
+    gameTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    gameTestImplementation.extendsFrom implementation
+    gameTestRuntimeOnly.extendsFrom runtimeOnly
+}
+
+neoForge {
+    version = project.neo_version
+    validateAccessTransformers = true
+    addModdingDependenciesTo sourceSets.gameTest
+    mods {
+        iim { sourceSet sourceSets.main }
+        iim_test { sourceSet sourceSets.gameTest }
+    }
+    runs {
+        gameTestServer {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.iim, mods.iim_test]
+            gameDirectory = project.file('run-gametest')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'iim_test'
+            systemProperty 'iim.tests.requireCobblemon', providers.gradleProperty('withCobblemon').getOrElse('false')
+            jvmArgument '-Xmx5G'
+        }
+    }
+}
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // References are used only by the hosted integration-test runtime. Neither is
+    // bundled in IIM, nor is either a required IIM dependency.
+    if (providers.gradleProperty('withCobblemon').getOrElse('false').toBoolean()) {
+        gameTestRuntimeOnly 'curse.maven:cobblemon-687131:9341850'
+        gameTestRuntimeOnly 'curse.maven:kotlin-for-forge-351264:8335665'
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat = 'full' }
+}
+tasks.named('processResources') {
+    inputs.property('modVersion', project.version)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(mod_version: project.version) }
+}
+tasks.withType(Jar).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
