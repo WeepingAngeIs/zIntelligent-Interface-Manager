@@ -33,8 +33,10 @@ jobs:
           gradle-version: '9.2.1'
           cache-disabled: true
       - name: Compile, check safety logic and build
-        run: gradle --no-daemon --console=plain clean test assemble -PbuildId=${GITHUB_SHA::12}
+        id: compile
+        run: gradle --no-daemon --console=plain clean test assemble compileGameTestJava compileVisualTestJava -PwithCobblemon=true -PbuildId=${GITHUB_SHA::12}
       - name: Run real Cobblemon vitamin brewing GameTest
+        id: headless
         run: |
           set -o pipefail
           gradle --no-daemon --console=plain runGameTestServer -PwithCobblemon=true -PbuildId=${GITHUB_SHA::12} | tee build/gametest-console.log
@@ -42,7 +44,20 @@ jobs:
           grep -F 'IIM_FILL_CHECK_PASS:' build/gametest-console.log
           grep -F 'IIM_GUIDE_CHECK_PASS:' build/gametest-console.log
           grep -F 'IIM_PACK_RULE_CHECK_PASS:' build/gametest-console.log
+      - name: Prepare software OpenGL for actual Minecraft captures
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-utils libgl1-mesa-dri libglx-mesa0
+      - name: Capture isolated in-game visual scenarios
+        id: visual
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          GALLIUM_DRIVER: llvmpipe
+        run: bash scripts/run_hosted_visual.sh
       - name: Verify the standalone JAR contains no test fixtures
+        id: packaging
         run: python3 scripts/verify_artifact.py
       - name: Record exact artifact hashes
         if: success()
@@ -60,16 +75,19 @@ jobs:
           path: build/delivery/
           if-no-files-found: error
           retention-days: 7
-      - name: Upload verification reports
+      - name: Consolidate the existing results and original captures
+        if: always()
+        env:
+          IIM_COMPILE_OUTCOME: ${{ steps.compile.outcome }}
+          IIM_HEADLESS_OUTCOME: ${{ steps.headless.outcome }}
+          IIM_VISUAL_OUTCOME: ${{ steps.visual.outcome }}
+          IIM_PACKAGING_OUTCOME: ${{ steps.packaging.outcome }}
+        run: python3 scripts/collect_evidence.py
+      - name: Upload consolidated evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: IIM-verification-${{ github.sha }}
-          path: |
-            build/reports/tests/
-            build/test-results/
-            build/gametest-console.log
-            run-gametest/logs/latest.log
-            run-gametest/*.xml
+          name: IIM-evidence-${{ github.sha }}
+          path: build/evidence/
           if-no-files-found: warn
           retention-days: 7

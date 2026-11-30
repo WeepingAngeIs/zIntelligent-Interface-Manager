@@ -30,6 +30,11 @@ public final class PackReferenceGameTests {
         helper.succeedWhen(() -> {
             helper.assertTrue(ServerCatalog.isReady(server) && ItemGuideService.isReady(server),
                 "Both effective runtime indexes are ready");
+            var effectiveRule = server.getResourceManager()
+                .getResource(ResourceLocation.parse("cobblemon:recipe/pasture.json"));
+            helper.assertTrue(effectiveRule.isPresent()
+                    && effectiveRule.get().sourcePackId().equals(IimTestMod.REFERENCE_PACK_ID),
+                "The original reference datapack has priority over Cobblemon's bundled recipe");
             helper.assertTrue(BuiltInRegistries.ITEM.containsKey(pasture),
                 "The actual Cobblemon Pasture item remains registered");
             helper.assertTrue(server.getRecipeManager().byKey(pasture).isEmpty(),

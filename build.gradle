@@ -21,19 +21,27 @@ sourceSets {
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
+    visualTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
 }
 configurations {
     gameTestImplementation.extendsFrom implementation
     gameTestRuntimeOnly.extendsFrom runtimeOnly
+    visualTestImplementation.extendsFrom implementation
+    visualTestRuntimeOnly.extendsFrom runtimeOnly
 }
 
 neoForge {
     version = project.neo_version
     validateAccessTransformers = true
     addModdingDependenciesTo sourceSets.gameTest
+    addModdingDependenciesTo sourceSets.visualTest
     mods {
         iim { sourceSet sourceSets.main }
         iim_test { sourceSet sourceSets.gameTest }
+        iim_visual { sourceSet sourceSets.visualTest }
     }
     runs {
         gameTestServer {
@@ -44,6 +52,30 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', 'iim_test'
             systemProperty 'iim.tests.requireCobblemon', providers.gradleProperty('withCobblemon').getOrElse('false')
             jvmArgument '-Xmx5G'
+        }
+        visualServer {
+            type = 'server'
+            sourceSet = sourceSets.visualTest
+            loadedMods = [mods.iim, mods.iim_visual]
+            gameDirectory = project.file('run-visual-server')
+            systemProperty 'iim.visualTest', 'true'
+            programArgument '--nogui'
+            jvmArgument '-Xmx1G'
+        }
+        visualClient {
+            type = 'client'
+            sourceSet = sourceSets.visualTest
+            loadedMods = [mods.iim, mods.iim_visual]
+            gameDirectory = project.file('run-visual-client')
+            systemProperty 'iim.visualTest', 'true'
+            systemProperty 'iim.test.commit', providers.gradleProperty('testCommit').getOrElse('unspecified')
+            systemProperty 'iim.test.run', providers.gradleProperty('testRun').getOrElse('unspecified')
+            systemProperty 'iim.test.jarName', providers.gradleProperty('testJarName').getOrElse('unspecified')
+            systemProperty 'iim.test.jarSha256', providers.gradleProperty('testJarSha256').getOrElse('unspecified')
+            systemProperty 'iim.visual.output', project.file('build/evidence/visual').absolutePath
+            programArguments = ['--username', 'IIMVisualDemo', '--width', '1280', '--height', '900',
+                '--quickPlayMultiplayer', '127.0.0.1:25565']
+            jvmArgument '-Xmx2G'
         }
     }
 }

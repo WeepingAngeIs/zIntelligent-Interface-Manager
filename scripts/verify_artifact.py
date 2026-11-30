@@ -18,7 +18,7 @@ with zipfile.ZipFile(jar) as archive:
     }
     assert required <= names, f"Missing production entry points: {required - names}"
     forbidden = (
-        "dev/anya/iim/gametest/", "data/iim_test/", "data/iim_private/",
+        "dev/anya/iim/gametest/", "dev/anya/iim/visualtest/", "data/iim_test/", "data/iim_private/", "pack_reference/",
         "com/cobblemon/", "assets/cobblemon/", "data/cobblemon/",
         "dev/emi/", "mezz/jei/", "me/shedaniel/rei/",
     )
