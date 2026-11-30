@@ -1,5 +1,6 @@
 """Hosted packaging check: fixtures and reference dependencies must stay out of IIM."""
 from pathlib import Path
+import json
 import os
 import tomllib
 import zipfile
@@ -14,7 +15,9 @@ with zipfile.ZipFile(jar) as archive:
         "dev/anya/iim/Iim.class",
         "dev/anya/iim/client/IimClient.class",
         "dev/anya/iim/guide/ItemGuideService.class",
+        "dev/anya/iim/client/mixin/NativeContainerBackgroundMixin.class",
         "META-INF/neoforge.mods.toml",
+        "iim.client.mixins.json",
     }
     assert required <= names, f"Missing production entry points: {required - names}"
     forbidden = (
@@ -30,5 +33,8 @@ with zipfile.ZipFile(jar) as archive:
                      if dependency.get("type") == "required"}
     assert required_mods == {"minecraft", "neoforge"}, f"Unexpected required mods: {required_mods}"
     assert metadata["mods"][0]["version"].endswith(os.environ["GITHUB_SHA"][:12]), "Wrong commit stamped into JAR"
+    assert any(entry.get("config") == "iim.client.mixins.json" for entry in metadata.get("mixins", [])), "Missing native background hook registration"
+    mixins = json.loads(archive.read("iim.client.mixins.json"))
+    assert mixins.get("client") == ["NativeContainerBackgroundMixin"] and not mixins.get("mixins"), "Background hook must remain client-only"
 
 print(f"IIM_ARTIFACT_CHECK_PASS: {jar.name} ({jar.stat().st_size} bytes); standalone IIM, no test fixtures or bundled reference mods")

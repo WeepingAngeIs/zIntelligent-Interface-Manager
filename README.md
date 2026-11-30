@@ -21,6 +21,8 @@ Only a bounded page of item icons is rendered. There is no all-model rendering o
 
 IIM measures the current GUI-scaled viewport and known occupied rectangles again when the layout changes. It uses a full or compact side panel only when the space is certified. It can coordinate movement of the entire panel for the exact simple vanilla chest, hopper, shulker-box and dispenser screen classes, with conservative widget checks. Recipe-book screens and unknown custom screens are not blindly translated.
 
+Those four vanilla renderers independently center their background texture. A narrow client-only hook aligns their background blits with the native slot/label/input origin during an owned placement. An unexpected origin disables docking for that screen instance. Unknown subclasses receive no transform.
+
 The dedicated recipe view is an opaque IIM layer over the **same installed container screen**. It does not call the parent screen's `removed()`, close the menu, reopen it, or reset its context. Escape restores the original view. At extremely small sizes IIM explains that a larger viewport is needed instead of stacking conflicting hit targets.
 
 The inspected Storage Plus source owns a separate layout/grid and retires its session during screen cleanup. IIM therefore uses the dedicated view there. Storage Plus is recognized for this conservative fallback; its whole-panel shifting and the actual installed client have not been claimed as verified.
@@ -64,6 +66,8 @@ Ordinary integrations can call the public APIs from their existing mod; a separa
 The authorized build/test path is the **IIM test build** GitHub Actions workflow on `iim/**`, using the repository's free standard Ubuntu hosted runner, Java 21 and Gradle 9.2.1. The workflow is restricted to a public repository and has read-only repository permissions. There is no publish/release/deploy task.
 
 It runs Java compilation, JUnit geometry/ingredient-assignment checks, and a real Minecraft GameTest server with the exact reference Cobblemon/KotlinForForge runtime. A separate test-only visual harness runs an actual Minecraft client under software OpenGL against a temporary loopback server on the same hosted runner. That baseline includes NeoForge and IIM, not the full Unyielding pack. It captures original framebuffer screenshots of named UI scenarios and records their actual dimensions, GUI scale, commit, run and candidate JAR identity.
+
+Native chest background pixels are compared against the original collapsed capture at shifted positions and at the changed GUI scale; a real slot click checks input alignment separately. The same baseline client then checks actual server/client reload and disconnect/reconnect behavior without adding screenshots. See [visual evidence and its boundaries](docs/VISUAL_EVIDENCE.md), including the earlier green run whose automated assertions missed a background-alignment defect found during image inspection.
 
 Both fixture source sets are **excluded from the IIM JAR**. A successful run uploads the exact test JAR, SHA-256, commit ID and run URL. The single named `IIM-evidence-<commit>` artifact consolidates original visual captures, their scenario manifest, renderer details, JUnit results and headless logs. The vitamin, fill and pack-rule GameTests are headless and have **no screenshots**; images from the separate baseline visual harness are not proof of those tests or of full-pack compatibility. Artifacts expire after seven days.
 

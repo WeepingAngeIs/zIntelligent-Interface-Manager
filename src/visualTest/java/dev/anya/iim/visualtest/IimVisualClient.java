@@ -61,16 +61,21 @@ public final class IimVisualClient {
     private final List<Step> steps = new ArrayList<>();
     private final List<Map<String, Object>> captures = new ArrayList<>();
     private final List<String> checks = new ArrayList<>();
+    private final List<NativePanelPixel> nativePanelBaseline = new ArrayList<>();
+    private final VisualLifecycleProbe lifecycle = new VisualLifecycleProbe(mc, output);
     private int index, ticks, startedTick, stableTicks, renderFrames;
     private boolean initialized, runningStep, finished, pendingCapture, captureFinished, wantUnknown;
+    private boolean lifecycleStarted;
     private String status = "running", failure = "";
     private UnknownFixtureScreen retainedScreen;
     private String retainedContents = "";
     private int retainedMenuId;
     private int originalHostX;
     private int initialLogs;
+    private long fixtureSettlingStarted;
 
     private record Step(String name, Runnable begin, BooleanSupplier ready, String capture, String scopeNote) {}
+    private record NativePanelPixel(String region, int x, int y, int rgba) {}
 
     public IimVisualClient(IEventBus ignored) {
         if (!Boolean.getBoolean("iim.visualTest")) throw new IllegalStateException("Explicit isolated visual test flag is required");
@@ -90,6 +95,9 @@ public final class IimVisualClient {
         }, () -> mc.player != null && inventoryCount(Items.OAK_LOG) == 16
                 && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
                 "Fresh dedicated CI world; vanilla, NeoForge and IIM only.");
+        step("Let initial notifications expire naturally", () -> fixtureSettlingStarted = System.nanoTime(),
+                () -> System.nanoTime() - fixtureSettlingStarted >= 20_000_000_000L, null,
+                "Twenty real seconds of ordinary rendering after fixture preparation; no toast is hidden and no image is retouched.");
         step("Open real chest", () -> command("chest"), () -> mc.screen != null
                 && mc.screen.getClass() == ContainerScreen.class && session() != null && opener() != null, "01-collapsed-safe-opener",
                 "Actual server-opened vanilla chest with IIM collapsed and a certified opener.");
@@ -124,7 +132,7 @@ public final class IimVisualClient {
         step("Coordinated native host shift", () -> { originalHostX = (500 - 176) / 2; resize(1000, 900, 2); },
                 () -> expanded() && mc.getWindow().getGuiScaledWidth() == 500 && plan().docked()
                         && container().getGuiLeft() != originalHostX,
-                "08-coordinated-container-shift", "Exact supported vanilla chest moved as one panel; native slots and hit targets use the same origin.");
+                "08-coordinated-container-shift", "Exact supported vanilla chest moved as one panel; rendered empty-slot borders and panel pixels must match the original native chest at its moved origin.");
         step("Click shifted real slot", () -> clickNativeSlot(0), () -> mc.player.containerMenu.getCarried().is(Items.DIAMOND)
                 && mc.player.containerMenu.getCarried().getCount() == 24, null,
                 "Real client/server inventory click at the shifted screen coordinate must pick up the intended chest stack.");
@@ -133,7 +141,8 @@ public final class IimVisualClient {
                 && mc.player.containerMenu.getSlot(0).getItem().getCount() == 24, null,
                 "Restore the exact test stack after the alignment check.");
         step("GUI scale change", () -> resize(1400, 900, 3), () -> expanded()
-                && mc.getWindow().getGuiScale() == 3 && plan().panel().right() <= mc.getWindow().getGuiScaledWidth(),
+                && mc.getWindow().getGuiScale() == 3 && plan().docked()
+                && plan().panel().right() <= mc.getWindow().getGuiScaledWidth(),
                 "09-gui-scale-three", "Actual GUI scale recorded, rather than assuming the requested scale was accepted.");
         step("Small viewport fallback", () -> resize(640, 480, 2), () -> expanded()
                 && mc.getWindow().getGuiScaledWidth() == 320 && plan().mode() == LayoutPlanner.Mode.SEPARATE,
@@ -186,10 +195,17 @@ public final class IimVisualClient {
         if (finished) return;
         try {
             if ((System.nanoTime() - started) > 420_000_000_000L) throw new IllegalStateException("Visual client exceeded its seven-minute watchdog");
+            // Lifecycle checks must keep running while resources reload and while
+            // the world/connection are deliberately absent during reconnect.
+            if (index >= steps.size()) {
+                if (!lifecycleStarted) { lifecycleStarted = true; lifecycle.start(); }
+                lifecycle.tick();
+                if (lifecycle.complete()) { checks.addAll(lifecycle.checks()); succeed(); }
+                return;
+            }
             if (mc.level == null || mc.player == null || mc.getConnection() == null || mc.getOverlay() != null) return;
             ticks++;
             if (!initialized) { Files.createDirectories(output); initialized = true; manifest(); }
-            if (index >= steps.size()) { succeed(); return; }
             Step step = steps.get(index);
             if (!runningStep) {
                 runningStep = true; startedTick = ticks; stableTicks = 0; renderFrames = 0; captureFinished = false;
@@ -223,6 +239,7 @@ public final class IimVisualClient {
             if (!step.ready().getAsBoolean()) { renderFrames = 0; return; }
             Path path = output.resolve(step.capture() + ".png");
             int width, height, distinct;
+            Map<String, Object> nativePixels = null;
             try (NativeImage frame = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
                 width = frame.getWidth(); height = frame.getHeight();
                 if (width < 320 || height < 240) throw new IllegalStateException("Framebuffer was unexpectedly small");
@@ -232,6 +249,9 @@ public final class IimVisualClient {
                 distinct = colors.size();
                 if (distinct < 8) throw new IllegalStateException("Framebuffer does not contain a useful rendered scene");
                 frame.writeToFile(path);
+                if (step.capture().equals("01-collapsed-safe-opener")) captureNativePanelBaseline(frame);
+                if (step.capture().equals("08-coordinated-container-shift") || step.capture().equals("09-gui-scale-three"))
+                    nativePixels = compareNativePanelPixels(frame);
             }
             if (!Files.isRegularFile(path) || Files.size(path) < 4096) throw new IllegalStateException("Framebuffer PNG was not written correctly");
             Map<String, Object> capture = new LinkedHashMap<>();
@@ -249,11 +269,76 @@ public final class IimVisualClient {
             capture.put("gui_width", mc.getWindow().getGuiScaledWidth()); capture.put("gui_height", mc.getWindow().getGuiScaledHeight());
             capture.put("fullscreen", mc.getWindow().isFullscreen()); capture.put("screen_class", mc.screen.getClass().getName());
             capture.put("menu_id", mc.player.containerMenu.containerId); capture.put("catalog_authoritative", ClientCatalog.INSTANCE.authoritative());
+            if (step.capture().equals("01-collapsed-safe-opener")) capture.put("native_panel_pixel_baseline", Map.of(
+                    "host_x", container().getGuiLeft(), "host_y", container().getGuiTop(),
+                    "reference_pixels", List.copyOf(nativePanelBaseline)));
             if (bool(panel(), "guide")) capture.put("visible_guide_sources", ClientGuide.INSTANCE.sources(editor().getValue()));
+            if (nativePixels != null) capture.put("native_panel_pixel_assertion", nativePixels);
             captures.add(capture); manifest();
+            if (nativePixels != null && !Boolean.TRUE.equals(nativePixels.get("passed")))
+                throw new IllegalStateException("Native chest background did not align with its moved slots: " + nativePixels);
             System.out.println("IIM_VISUAL_CAPTURE: " + path.getFileName() + " " + width + "x" + height + " sha256=" + capture.get("sha256"));
             pendingCapture = false; captureFinished = true;
         } catch (Throwable failure) { fail(failure); }
+    }
+
+    private void captureNativePanelBaseline(NativeImage frame) {
+        if (mc.screen.getClass() != ContainerScreen.class || expanded())
+            throw new IllegalStateException("Native panel pixel baseline must come from the real collapsed chest");
+        nativePanelBaseline.clear();
+        // The last chest row is empty in this fixture. Include both bright and
+        // dark slot edges plus their opaque center, rather than sampling a large
+        // flat area that might coincidentally match the world or IIM background.
+        int[][] offsets = {{-1, 8}, {0, 0}, {8, 8}, {16, 8}, {8, 16}};
+        for (int slotId = 18; slotId < 27; slotId++) {
+            var slot = container().getMenu().getSlot(slotId);
+            if (!slot.getItem().isEmpty()) throw new IllegalStateException("Pixel baseline chest row must be empty");
+            for (int[] offset : offsets) addNativePixel(frame, "empty chest slot " + slotId,
+                    slot.x + offset[0], slot.y + offset[1]);
+        }
+        int w = container().getXSize(), h = container().getYSize();
+        for (int[] point : new int[][] {{3, 3}, {w - 4, 3}, {3, h / 2}, {w - 4, h / 2},
+                {3, h - 4}, {w - 4, h - 4}, {w / 2, h - 4}})
+            addNativePixel(frame, "opaque panel border", point[0], point[1]);
+        long distinct = nativePanelBaseline.stream().map(NativePanelPixel::rgba).distinct().count();
+        if (distinct < 3) throw new IllegalStateException("Native panel baseline lacks distinct slot/background shading");
+        checks.add("Captured 52 native slot-edge/center and opaque-border pixel references from original screenshot 01; distinct colors=" + distinct);
+    }
+
+    private void addNativePixel(NativeImage frame, String region, int x, int y) {
+        nativePanelBaseline.add(new NativePanelPixel(region, x, y,
+                guiPixel(frame, container().getGuiLeft() + x, container().getGuiTop() + y)));
+    }
+
+    private Map<String, Object> compareNativePanelPixels(NativeImage frame) {
+        if (nativePanelBaseline.size() != 52 || mc.screen.getClass() != ContainerScreen.class || !plan().docked())
+            throw new IllegalStateException("A native chest pixel comparison needs its exact baseline and docked screen");
+        List<Map<String, Object>> mismatches = new ArrayList<>();
+        for (NativePanelPixel expected : nativePanelBaseline) {
+            int actual = guiPixel(frame, container().getGuiLeft() + expected.x(), container().getGuiTop() + expected.y());
+            if (actual != expected.rgba()) mismatches.add(Map.of("region", expected.region(),
+                    "local_x", expected.x(), "local_y", expected.y(),
+                    "expected_rgba", Integer.toUnsignedString(expected.rgba(), 16),
+                    "actual_rgba", Integer.toUnsignedString(actual, 16)));
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("passed", mismatches.isEmpty()); result.put("reference", "01-collapsed-safe-opener.png");
+        result.put("comparison", "Exact original-framebuffer pixels at GUI-pixel centers of empty chest-slot edges/centers and opaque panel border");
+        result.put("sample_count", nativePanelBaseline.size()); result.put("mismatch_count", mismatches.size());
+        result.put("host_x", container().getGuiLeft()); result.put("host_y", container().getGuiTop());
+        result.put("natural_host_x", (mc.getWindow().getGuiScaledWidth() - container().getXSize()) / 2);
+        result.put("mismatches", mismatches);
+        return result;
+    }
+
+    private int guiPixel(NativeImage frame, int guiX, int guiY) {
+        // Projection uses ceil-rounded GUI dimensions; scaling by framebuffer
+        // dimensions also handles odd widths at GUI scale three accurately.
+        int x = (int) Math.floor((guiX + 0.5) * frame.getWidth() / mc.getWindow().getGuiScaledWidth());
+        int y = (int) Math.floor((guiY + 0.5) * frame.getHeight() / mc.getWindow().getGuiScaledHeight());
+        if (x < 0 || y < 0 || x >= frame.getWidth() || y >= frame.getHeight())
+            throw new IllegalStateException("Native panel reference escaped the actual framebuffer");
+        return frame.getPixelRGBA(x, y);
     }
 
     private void completeStep() {
@@ -286,12 +371,14 @@ public final class IimVisualClient {
         manifest.put("renderer", "Actual Minecraft framebuffer; Xvfb/software OpenGL on the existing free hosted Actions workflow");
         manifest.put("runtime_code_identity", "ModDev client/server load main source-set output compiled from the recorded commit; candidate JAR identity is linked, not claimed loaded as a JAR file");
         manifest.put("test_input", "NeoForge screen input events; test-only in-memory Show Recipes binding O; production default remains Alt+R");
+        manifest.put("initial_notification_wait_seconds", 20);
         manifest.put("source_commit", System.getProperty("iim.test.commit", "unspecified"));
         manifest.put("actions_run", System.getProperty("iim.test.run", "unspecified"));
         manifest.put("candidate_jar", System.getProperty("iim.test.jarName", "unspecified"));
         manifest.put("candidate_jar_sha256", System.getProperty("iim.test.jarSha256", "unspecified"));
         manifest.put("loaded_mods", ModList.get().getMods().stream().map(mod -> mod.getModId() + "@" + mod.getVersion()).sorted().toList());
         manifest.put("completed_assertions", List.copyOf(checks)); manifest.put("captures", List.copyOf(captures));
+        manifest.put("lifecycle", lifecycleStarted ? lifecycle.evidence() : Map.of("status", "not_started"));
         manifest.put("failure", failure); manifest.put("headless_results_are_not_screenshots", true);
         Files.writeString(output.resolve("visual-manifest.json"), JSON.toJson(manifest), StandardCharsets.UTF_8);
     }

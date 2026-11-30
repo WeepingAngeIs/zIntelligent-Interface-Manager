@@ -68,13 +68,15 @@ read from the results and logs, not inferred from the separate visual captures.
 ## Separate actual Minecraft visual demo
 
 `visual/` contains original framebuffer PNG captures, the scenario manifest produced by the
-test-only client harness, renderer details, and client/server logs. These captures are produced
+test-only client harness, renderer details, client lifecycle assertions, and client/server logs. These captures are produced
 by a real Minecraft 1.21.1 client with NeoForge and IIM, using software OpenGL on the same free
 hosted runner. It connects only to a temporary loopback server created for this workflow.
 
 The visual fixture does not include the full Unyielding pack, Cobblemon or Storage Plus. Its
 custom menu is explicitly a synthetic test fixture, not a Storage Plus screen. These captures
-do not prove the headless vitamin test or full-pack visual compatibility. The tested production
+do not prove the headless vitamin test or full-pack visual compatibility. The separate
+`lifecycle-evidence.json` records actual baseline datapack reload, resource reload and reconnect
+assertions; these are log/result checks, without additional screenshots. The tested production
 code is built from the commit above; the emitted JAR identity and each original PNG hash are
 recorded in `manifest.json`. Images are not cropped, composited, redrawn or fabricated.
 

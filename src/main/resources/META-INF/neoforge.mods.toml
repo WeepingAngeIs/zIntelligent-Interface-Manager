@@ -9,6 +9,9 @@ displayName="Intelligent Interface Manager"
 authors="Anya"
 description='''An original recipe and item viewer with safe screen layouts, favorites, authoritative recipes, and validated crafting fill.'''
 
+[[mixins]]
+config="iim.client.mixins.json"
+
 [[dependencies.iim]]
 modId="neoforge"
 type="required"

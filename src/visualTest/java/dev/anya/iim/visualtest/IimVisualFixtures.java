@@ -1,5 +1,7 @@
 package dev.anya.iim.visualtest;
 
+import dev.anya.iim.server.ServerCatalog;
+import java.util.List;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -24,6 +26,7 @@ public final class IimVisualFixtures {
     public static final String ID = "iim_visual";
     private static final BlockPos CHEST = new BlockPos(0, 64, 2);
     private static final BlockPos TABLE = new BlockPos(2, 64, 2);
+    private static boolean reloadPending;
 
     public IimVisualFixtures(IEventBus ignored) {
         if (!Boolean.getBoolean("iim.visualTest")) throw new IllegalStateException("The visual fixture is restricted to its explicit isolated test run");
@@ -37,7 +40,8 @@ public final class IimVisualFixtures {
                         && player.getGameProfile().getName().equals("IIMVisualDemo"))
                 .then(Commands.literal("prepare").executes(context -> prepare(context.getSource().getPlayerOrException())))
                 .then(Commands.literal("chest").executes(context -> chest(context.getSource().getPlayerOrException())))
-                .then(Commands.literal("craft").executes(context -> craft(context.getSource().getPlayerOrException()))));
+                .then(Commands.literal("craft").executes(context -> craft(context.getSource().getPlayerOrException())))
+                .then(Commands.literal("reload").executes(context -> reload(context.getSource().getPlayerOrException()))));
     }
 
     private static int prepare(ServerPlayer player) {
@@ -85,6 +89,28 @@ public final class IimVisualFixtures {
         player.openMenu(new SimpleMenuProvider((id, inventory, who) ->
                 new CraftingMenu(id, inventory, ContainerLevelAccess.create(player.serverLevel(), TABLE)),
                 Component.literal("IIM visual crafting table")));
+        return 1;
+    }
+
+    private static int reload(ServerPlayer player) {
+        if (reloadPending) throw new IllegalStateException("The isolated lifecycle reload is already pending");
+        var server = player.server;
+        long previousGeneration = ServerCatalog.generation(server);
+        List<String> selectedPacks = List.copyOf(server.getPackRepository().getSelectedIds());
+        reloadPending = true;
+        System.out.println("IIM_VISUAL_SERVER_RELOAD_BEGIN: generation=" + previousGeneration + " packs=" + selectedPacks);
+        // Use the actual server reload pipeline. Joining this future on the server thread would deadlock it.
+        server.reloadResources(selectedPacks).whenComplete((unused, failure) -> server.execute(() -> {
+            reloadPending = false;
+            if (failure != null) {
+                System.out.println("IIM_VISUAL_SERVER_RELOAD_FAIL: " + failure);
+                failure.printStackTrace();
+            } else {
+                System.out.println("IIM_VISUAL_SERVER_RELOAD_COMPLETE: previousGeneration=" + previousGeneration
+                    + " currentGeneration=" + ServerCatalog.generation(server)
+                    + " recipes=" + server.getRecipeManager().getRecipes().size());
+            }
+        }));
         return 1;
     }
 }

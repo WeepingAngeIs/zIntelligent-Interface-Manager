@@ -93,3 +93,4 @@ timeout --signal=TERM --kill-after=15s 480s gradle --no-daemon --console=plain r
   -PtestJarSha256="$visual_candidate_hash" \
   | tee build/evidence/visual/client-console.log
 grep -F 'IIM_VISUAL_CHECK_PASS:' build/evidence/visual/client-console.log
+grep -F 'IIM_LIFECYCLE_CHECK_PASS:' build/evidence/visual/client-console.log

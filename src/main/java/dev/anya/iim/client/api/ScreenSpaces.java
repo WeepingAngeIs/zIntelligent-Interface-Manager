@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
 import net.neoforged.fml.ModList;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +70,18 @@ public final class ScreenSpaces {
     @SuppressWarnings("unchecked")
     public static Adapter<Screen> adapter(Screen screen) { return (Adapter<Screen>) ADAPTERS.get(screen.getClass()); }
 
+    /**
+     * Bridge for the scoped vanilla-background mixin. Those renderers calculate
+     * their own centered X instead of reading leftPos. Only the exact registered
+     * native adapter can translate that background into its placement transaction.
+     * Unknown subclasses and user-supplied adapters never inherit this behavior.
+     */
+    public static int nativeBackgroundX(Screen screen, int renderedX) {
+        Adapter<?> adapter = ADAPTERS.get(screen.getClass());
+        return adapter instanceof NativeContainerAdapter<?> nativeAdapter
+                ? nativeAdapter.backgroundX(screen, renderedX) : renderedX;
+    }
+
     public static Space measure(Screen screen) {
         Adapter<Screen> adapter = adapter(screen);
         Space space;
@@ -124,8 +137,14 @@ public final class ScreenSpaces {
     private static final class NativeContainerAdapter<S extends AbstractContainerScreen<?>> implements Adapter<S> {
         private record Position(int natural, int placed, int width, int height) {}
         private final Map<S, Position> positions = new WeakHashMap<>();
+        private final Set<Screen> rejectedBackgrounds = Collections.newSetFromMap(new WeakHashMap<>());
         @Override public Space measure(S screen) {
             Position position = positions.get(screen);
+            if (rejectedBackgrounds.contains(screen)) {
+                restore(screen);
+                return new Space(new Rect(screen.getGuiLeft(), screen.getGuiTop(), screen.getXSize(), screen.getYSize()), List.of(), false,
+                        "This background no longer uses its certified native origin; use the separate recipe view.");
+            }
             if (!screen.children().isEmpty()) {
                 restore(screen);
                 return new Space(new Rect(screen.getGuiLeft(), screen.getGuiTop(), screen.getXSize(), screen.getYSize()), List.of(), false,
@@ -143,13 +162,28 @@ public final class ScreenSpaces {
         @Override public boolean place(S screen, Rect target) {
             // Foreign buttons/listeners may store their own absolute coordinates.
             // Do not move a host to which any such controller has been attached.
-            if (!screen.children().isEmpty() || target.y() != screen.getGuiTop()
+            if (rejectedBackgrounds.contains(screen) || !screen.children().isEmpty() || target.y() != screen.getGuiTop()
                     || target.width() != screen.getXSize() || target.height() != screen.getYSize()) return false;
             Position old = positions.get(screen);
             int natural = old == null ? screen.getGuiLeft() : old.natural();
             screen.leftPos = target.x();
             positions.put(screen, new Position(natural, target.x(), screen.width, screen.height));
             return screen.getGuiLeft() == target.x();
+        }
+        @SuppressWarnings("unchecked")
+        private int backgroundX(Screen rawScreen, int renderedX) {
+            Position position = positions.get(rawScreen);
+            if (position == null || !(rawScreen instanceof AbstractContainerScreen<?> container)) return renderedX;
+            if (position.width() != rawScreen.width || position.height() != rawScreen.height
+                    || container.getGuiLeft() != position.placed()) return renderedX;
+            if (renderedX == position.natural()) return position.placed();
+            // A cooperating hook may already have used the moved origin.
+            if (renderedX == position.placed()) return renderedX;
+            // Another transform invalidated the certified origin. Restore all
+            // native coordinates and let Render.Post switch to the safe modal.
+            restore((S) rawScreen);
+            rejectedBackgrounds.add(rawScreen);
+            return renderedX;
         }
         @Override public void restore(S screen) {
             Position position = positions.remove(screen);

@@ -16,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 
@@ -309,6 +310,75 @@ final class RecipePanel {
     }
     private int guideCardHeight() { return Math.min(35, Math.max(12, bounds.height() - 130)); }
     private int guideCapacity() { return Math.max(1, Math.min(10, (bounds.height() - 130) / (guideCardHeight() + 3))); }
+    private record GuidePresentation(String title, String qualification, String provenance, String tooltip) {}
+    // Source strings are protocol-bounded. Convert each visible source once, and retain only a small recent set.
+    private final LinkedHashMap<GuideSource, GuidePresentation> guidePresentations = new LinkedHashMap<>(32, 0.75f, true);
+
+    private GuidePresentation guidePresentation(GuideSource source) {
+        GuidePresentation cached = guidePresentations.get(source);
+        if (cached != null) return cached;
+        ResourceLocation id = ResourceLocation.tryParse(source.sourceId());
+        String title = source.title(), qualification = source.certainty(), explanation = "";
+        boolean chestTable = id != null && source.kind().equals("chest")
+                && id.getPath().startsWith("chests/") && title.equals("Chest loot table · " + source.sourceId());
+        boolean mobTable = id != null && source.kind().equals("mob")
+                && id.getPath().startsWith("entities/") && title.equals("Entity loot table · " + source.sourceId());
+        if (chestTable || mobTable) {
+            title = (chestTable ? "Chest · " : "Mob · ") + guidePathLabel(id, chestTable ? "chests/" : "entities/");
+            qualification = source.certainty().equals("Conditional table entry") ? "Loot table · Conditional"
+                    : source.certainty().equals("Final availability unknown") ? "Loot availability unknown" : source.certainty();
+            explanation = "\nDisplay name derived from the loot table ID; conditions and random selection still apply.";
+        } else if (id != null && source.kind().equals("recipe") && source.certainty().equals("Loaded recipe")
+                && title.startsWith("Recipe · ") && title.substring("Recipe · ".length()).contains(":")) {
+            ResourceLocation type = ResourceLocation.tryParse(title.substring("Recipe · ".length()));
+            if (type != null) {
+                String recipeName = guidePathLabel(id, "");
+                if (id.getNamespace().equals("iim") && id.getPath().startsWith("brewing/")) {
+                    recipeName = id.getPath().startsWith("brewing/potion/") ? "Potion mix"
+                            : id.getPath().startsWith("brewing/container/") ? "Container conversion" : "Registered mix";
+                }
+                String typeName = type.getPath().equals("brewing_stand") ? "Brewing" : guideWords(type.getPath());
+                title = typeName + " · " + recipeName;
+                qualification = "Loaded server recipe";
+            }
+        }
+        // Custom providers keep their chosen title and certainty. Full original data also remains searchable.
+        String provenance = (id == null ? "" : id.getNamespace() + " · ") + "Hover for details";
+        String tooltip = source.title() + "\n" + source.sourceId() + "\n" + source.certainty() + "\n" + source.detail() + explanation;
+        GuidePresentation result = new GuidePresentation(title, qualification, provenance, tooltip);
+        if (guidePresentations.size() >= 128) guidePresentations.remove(guidePresentations.keySet().iterator().next());
+        guidePresentations.put(source, result);
+        return result;
+    }
+
+    private static String guidePathLabel(ResourceLocation id, String prefix) {
+        String path = id.getPath().substring(prefix.length());
+        int slash = path.lastIndexOf('/');
+        if (slash < 0) return guideWords(path);
+        String leaf = path.substring(slash + 1), parents = path.substring(0, slash);
+        String parent = parents.substring(parents.lastIndexOf('/') + 1);
+        String label = guideWords(leaf);
+        if (!parent.isEmpty() && !leaf.equals(parent) && !leaf.startsWith(parent + "_") && !leaf.endsWith("_" + parent))
+            label += " · " + guideWords(parent);
+        return label;
+    }
+
+    private static String guideWords(String path) {
+        StringBuilder label = new StringBuilder(path.length());
+        boolean wordStart = true;
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (c == '_' || c == '-' || c == '/' || c == '.') {
+                if (!label.isEmpty() && label.charAt(label.length() - 1) != ' ') label.append(' ');
+                wordStart = true;
+            } else {
+                label.append(wordStart ? Character.toUpperCase(c) : c);
+                wordStart = false;
+            }
+        }
+        return label.toString().strip();
+    }
+
     private void drawGuide(GuiGraphics g, int mx, int my) {
         int bx = bounds.x() + 7, by = bounds.y() + 49;
         button(g, new Rect(bx, by, 20, 17), "<", () -> guide = false, null, "Return to recipes and uses", mx, my);
@@ -318,12 +388,13 @@ final class RecipePanel {
         int start = guidePage * guideCapacity();
         for (int i = 0; i < guideCapacity() && start + i < sources.size(); i++) {
             GuideSource source = sources.get(start + i);
+            GuidePresentation presentation = guidePresentation(source);
             Rect card = new Rect(bx, by + 38 + i * (guideCardHeight() + 3), bounds.width() - 14, guideCardHeight());
             frame(g, card, CARD, card.contains(mx, my) ? accent() : 0xFF45425B);
-            text(g, source.kind().toUpperCase(Locale.ROOT) + " | " + source.title(), card.x() + 4, card.y() + 2, accent(), card.width() - 8);
-            if (card.height() >= 24) text(g, source.detail(), card.x() + 4, card.y() + 13, INK, card.width() - 8);
-            if (card.height() >= 34) text(g, source.certainty(), card.x() + 4, card.y() + 24, MUTED, card.width() - 8);
-            if (card.contains(mx, my)) tip = source.title() + "\n" + source.sourceId() + "\n" + source.detail() + "\n" + source.certainty();
+            text(g, presentation.title(), card.x() + 4, card.y() + 2, accent(), card.width() - 8);
+            if (card.height() >= 24) text(g, presentation.qualification(), card.x() + 4, card.y() + 13, INK, card.width() - 8);
+            if (card.height() >= 34) text(g, presentation.provenance(), card.x() + 4, card.y() + 24, MUTED, card.width() - 8);
+            if (card.contains(mx, my)) tip = presentation.tooltip();
         }
         if (sources.isEmpty()) {
             String message = switch (ClientGuide.INSTANCE.status()) {

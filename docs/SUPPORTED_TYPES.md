@@ -48,7 +48,7 @@ By default only `minecraft` and `cobblemon` loot/provider namespaces are allowed
 
 | Screen case | Behavior |
 |---|---|
-| Exact simple vanilla chest/hopper/shulker/dispenser and confirmed empty side space | Full or compact dock; coordinated movement only through the exact conservative adapter |
+| Exact simple vanilla chest/hopper/shulker/dispenser and confirmed empty side space | Full or compact dock; exact conservative adapter plus scoped background-blit origin hook; native slots/labels/input share that origin |
 | Other known screen with certified occupied areas | Dock only when those reservations leave a confirmed fit |
 | Recipe-book screens or uncertain overlays | Conservative reservations/fallback, no arbitrary whole-screen movement |
 | Anya Storage / Storage Plus | Dedicated view preserving installed screen lifecycle; no unverified grid translation |
