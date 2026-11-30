@@ -3,6 +3,7 @@ package dev.anya.iim.visualtest;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.inventory.ContainerLevelAccess;
@@ -57,12 +58,12 @@ public final class IimVisualFixtures {
         player.getInventory().setItem(2, new ItemStack(Items.IRON_INGOT, 16));
         player.getInventory().setItem(3, new ItemStack(Items.STICK, 32));
         player.getInventory().setItem(4, new ItemStack(Items.DIAMOND, 12));
-        player.awardRecipes(player.server.getRecipeManager().getRecipes());
+        player.awardRecipes(java.util.List.of(player.server.getRecipeManager()
+                .byKey(ResourceLocation.parse("minecraft:oak_planks")).orElseThrow()));
         player.inventoryMenu.broadcastChanges();
         ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(CHEST);
         if (chest == null) throw new IllegalStateException("The real chest block entity was not created");
         chest.clearContent();
-        chest.setCustomName(Component.literal("IIM isolated visual demo"));
         chest.setItem(0, new ItemStack(Items.DIAMOND, 24));
         chest.setItem(1, new ItemStack(Items.IRON_INGOT, 16));
         chest.setItem(2, new ItemStack(Items.APPLE, 8));
