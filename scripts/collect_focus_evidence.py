@@ -101,6 +101,15 @@ if focus.get('focus_baseline_run'):
     if (baseline / 'manifest.json').is_file():
         shutil.copy2(baseline / 'manifest.json', destination / 'original-manifest.json')
 
+if focus.get('prior_build_run'):
+    destination = root / ('assembly-check-failure-' + str(focus['prior_build_run']))
+    copy_reports(Path('build/reused-focus-build-failure'), destination)
+    write(destination / 'scope.json', {
+        'actions_run': f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{focus['prior_build_run']}",
+        'scope': 'Java assembly passed; an outdated exact client-mixin packaging allow-list rejected the added keyboard hook. No rendered or headless tests ran.',
+        'artifact': focus['prior_build_evidence_artifact'], 'screenshots': [],
+    })
+
 probe = read(current / 'packaged-manifest.json')
 server = read(current / 'server-fixture.json')
 identities = {side: read(current / f'runtime-identity-{side}.json') for side in ('client', 'server')}

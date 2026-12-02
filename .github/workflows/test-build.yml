@@ -73,7 +73,7 @@ jobs:
           if focus_path.is_file() and (os.environ.get('IIM_MANUAL_SUITE') == 'focus' or
                   os.environ['IIM_EVENT'] == 'push' and any(p.startswith(('packaged-verification/', 'src/main/java/dev/anya/iim/client/'))
                   or p in ('.github/workflows/test-build.yml', 'src/main/resources/iim.client.mixins.json',
-                           'scripts/record_focus_candidate.py', 'scripts/collect_focus_evidence.py') for p in changed)):
+                           'scripts/record_focus_candidate.py', 'scripts/collect_focus_evidence.py', 'scripts/verify_artifact.py') for p in changed)):
               focus_config = json.loads(focus_path.read_text())
               production_changes = subprocess.check_output(['git', 'diff', '--name-only', focus_config['baseline_commit'], 'HEAD',
                   '--', 'src/main', 'build.gradle', 'settings.gradle', 'gradle.properties'], text=True).splitlines()
@@ -330,6 +330,8 @@ jobs:
           download(focus['green_run'], focus['green_evidence_artifact'], 'build/reused-green')
           if focus.get('focus_baseline_run'):
               download(focus['focus_baseline_run'], focus['focus_baseline_artifact'], 'build/reused-focus-baseline')
+          if focus.get('prior_build_run'):
+              download(focus['prior_build_run'], focus['prior_build_evidence_artifact'], 'build/reused-focus-build-failure')
           PY
           mkdir -p build/evidence/packaged
           java -version 2> build/evidence/packaged/java-version.txt

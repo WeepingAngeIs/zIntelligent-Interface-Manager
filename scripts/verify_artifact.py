@@ -16,12 +16,13 @@ with zipfile.ZipFile(jar) as archive:
         "dev/anya/iim/client/IimClient.class",
         "dev/anya/iim/guide/ItemGuideService.class",
         "dev/anya/iim/client/mixin/NativeContainerBackgroundMixin.class",
+        "dev/anya/iim/client/mixin/IimKeyboardMixin.class",
         "META-INF/neoforge.mods.toml",
         "iim.client.mixins.json",
     }
     assert required <= names, f"Missing production entry points: {required - names}"
     forbidden = (
-        "dev/anya/iim/gametest/", "dev/anya/iim/visualtest/", "data/iim_test/", "data/iim_private/", "pack_reference/",
+        "dev/anya/iim/gametest/", "dev/anya/iim/visualtest/", "dev/anya/iim/packagedtest/", "data/iim_test/", "data/iim_private/", "pack_reference/",
         "com/cobblemon/", "assets/cobblemon/", "data/cobblemon/",
         "dev/emi/", "mezz/jei/", "me/shedaniel/rei/",
     )
@@ -35,6 +36,6 @@ with zipfile.ZipFile(jar) as archive:
     assert metadata["mods"][0]["version"].endswith(os.environ["GITHUB_SHA"][:12]), "Wrong commit stamped into JAR"
     assert any(entry.get("config") == "iim.client.mixins.json" for entry in metadata.get("mixins", [])), "Missing native background hook registration"
     mixins = json.loads(archive.read("iim.client.mixins.json"))
-    assert mixins.get("client") == ["NativeContainerBackgroundMixin"] and not mixins.get("mixins"), "Background hook must remain client-only"
+    assert mixins.get("client") == ["NativeContainerBackgroundMixin", "IimKeyboardMixin"] and not mixins.get("mixins"), "Both GUI hooks must remain client-only"
 
 print(f"IIM_ARTIFACT_CHECK_PASS: {jar.name} ({jar.stat().st_size} bytes); standalone IIM, no test fixtures or bundled reference mods")
