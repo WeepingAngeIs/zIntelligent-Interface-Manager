@@ -74,13 +74,27 @@ The single consolidated artifact is [IIM-focus-evidence-10b12be90d0bf7525a399094
 
 All 63 IIM classes outside RecipePanel and its nested classes match the earlier green keyboard candidate byte-for-byte. All 46 nonclient classes match the earlier green `76c2f1d480bf` candidate. These comparisons support scoped reuse; they do not relabel earlier interactions as latest-JAR executions. The current run did not repeat keyboard scenarios, Protein brewing, fill, source validation or headless suites. Earlier headless results have logs/results and no screenshots; separate baseline visual captures retain their narrower scope.
 
-### Uncovered rapid-search and edit continuation
+### Completed rapid-search and edit continuation
 
 The `search-input` scope preserves the exact `10b12be90d0bf` candidate and all previous passing evidence. It runs only the uncovered physical query-replacement and clipboard/edit sequence in the same approved Storage/EMI fixture. Production code is not rebuilt; a source-diff gate rejects any attempt to reuse the pin after a production change.
 
 The test types four successive queries in each of eight native key streams and checks that the final query owns the displayed result. It also covers no-results recovery, Ctrl+A/C/X/V, Home/Delete/type/End, and clearing back to the whole catalog at compact scale. The retained Storage menu, inventory, Storage query and EMI query must remain unchanged. Read-only observations record index snapshot identity, bounded worker/queue state, actual search compute time and request-to-first-render time. The native batch duration includes typing and process/tick scheduling. Frame intervals include software rendering and the existing 30 FPS cap; these are warm fixture measurements, not full-pack startup, rejoin or hardware FPS results.
 
-The current original images and `search-input-metrics.json` belong to the new harness run. The previous complete-notice images are retained under `reused-text-10b12be90d0b/`; existing focus and recipe evidence retains its prior directories and provenance. This section defines the additional check, not its outcome: consult the emitted manifest before reporting success. No CobbleDex artifact is added or substituted.
+The current original images and `search-input-metrics.json` belong to the new harness run. The previous complete-notice images are retained under `reused-text-10b12be90d0b/`; existing focus and recipe evidence retains its prior directories and provenance. No CobbleDex artifact is added or substituted.
+
+[Run 46848337901](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46848337901), harness commit `107051647ca235c1bd5c5cab9cd803618f4088ee`, passed all 25 scenario steps. The production candidate remains exactly `10b12be90d0bf7525a3990948fb8b8b7e136bb0a`, 170,418 bytes, SHA-256 `b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a`. The hosted job compiled only the test probe. No production build, headless suite, previous focus/Details scenario, Protein brewing, fill or source-validation scenario ran.
+
+The eight four-query bursts issued 609 search requests over the existing 2,139-item index. Each ended with the correct single final result. No-results recovery showed zero matches; compact Ctrl+A/C/X returned all 2,139 entries, and Ctrl+V followed by Home/Delete/type/End restored the exact Iron Ingot query and result. Storage's `iron` query, EMI's `diamond` query, native menu/session and inventory remained intact. The complete item index retained its original snapshot object and revision throughout ordinary editing.
+
+| Warm normal-scale burst metric (eight samples) | Median | Maximum |
+| --- | ---: | ---: |
+| Search computation | 0.109733 ms | 0.307285 ms |
+| Production request to first render | 12.398955 ms | 41.966422 ms |
+| Native batch start to observed final result, including typing and process/tick scheduling | 238.280729 ms | 304.719705 ms |
+
+These small-sample measurements describe this 30 FPS software-rendered public fixture. The queue configuration was one worker and one pending query; frame-level samples saw no queued/active work because the searches completed between observations. They do not establish subframe occupancy peaks or full-pack stress performance. The natural startup log recorded item metadata construction across 4,719 ms wall time, 13 ms active time, and a maximum 1,362 microsecond slice; this is item-index telemetry, not total client startup or rejoin timing.
+
+All four original captures were visually reviewed: `search-01-normal-latest-query.png`, `search-02-normal-no-results.png`, `search-03-compact-cut-empty-catalog.png`, and `search-04-compact-paste-and-edit.png`. The single [IIM-focus-evidence-107051647ca235c1bd5c5cab9cd803618f4088ee artifact](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46848337901/artifacts/15588026844) contains these four images plus 60 reused originals, preserving original run/JAR identities and historical failure classifications. [IIM-focus-tested-46848337901](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46848337901/artifacts/15588005938) contains the unchanged tested JAR and current verification manifest. This completed check should not be rerun without a concrete new gap or regression cause.
 
 ## Limits retained in the report
 

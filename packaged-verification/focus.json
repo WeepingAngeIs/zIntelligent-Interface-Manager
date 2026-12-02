@@ -23,5 +23,13 @@
     "production_commit": "10b12be90d0bf7525a3990948fb8b8b7e136bb0a",
     "sha256": "b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a"
   },
+  "last_completed": {
+    "scope": "search-input",
+    "run": 46848337901,
+    "harness_commit": "107051647ca235c1bd5c5cab9cd803618f4088ee",
+    "artifact": "IIM-focus-evidence-107051647ca235c1bd5c5cab9cd803618f4088ee",
+    "candidate_sha256": "b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a",
+    "result": "passed; 25 steps; 4 original captures; do not repeat without a concrete new cause"
+  },
   "scope": "Rapid query replacement, clipboard/edit shortcuts and warm search measurements in the exact approved Storage/EMI fixture; original candidate preserved; no repeat of focus, Details, Protein or fill checks"
 }
