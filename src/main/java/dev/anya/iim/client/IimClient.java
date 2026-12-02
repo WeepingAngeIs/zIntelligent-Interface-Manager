@@ -20,6 +20,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RecipesUpdatedEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
@@ -54,6 +55,9 @@ public final class IimClient {
         // Render.Post fires even when Pre is cancelled. Draw our opaque dedicated
         // view after normal overlay listeners, rather than relying on cancellation.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::renderPost);
+        // Mouse mixins can run before the ScreenEvent wrapper. Claim owned
+        // presses/releases at NeoForge's earlier raw-button hook as well.
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::rawMouse);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::mouse);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::release);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::drag);
@@ -112,20 +116,39 @@ public final class IimClient {
         } else s.drawOpener(g, event.getMouseX(), event.getMouseY());
         g.pose().popPose();
     }
+    private void rawMouse(InputEvent.MouseButton.Pre event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getOverlay() != null) return;
+        Session s = session(mc.screen); if (s == null) return;
+        var window = mc.getWindow();
+        double mouseX = mc.mouseHandler.xpos() * window.getGuiScaledWidth() / (double) Math.max(1, window.getScreenWidth());
+        double mouseY = mc.mouseHandler.ypos() * window.getGuiScaledHeight() / (double) Math.max(1, window.getScreenHeight());
+        boolean handled = event.getAction() == GLFW.GLFW_PRESS
+                ? mousePressed(s, mouseX, mouseY, event.getButton())
+                : event.getAction() == GLFW.GLFW_RELEASE && mouseReleased(s, mouseX, mouseY, event.getButton());
+        if (handled) event.setCanceled(true);
+    }
     private void mouse(ScreenEvent.MouseButtonPressed.Pre event) {
-        Session s = session(event.getScreen()); if (s == null) return;
+        Session s = session(event.getScreen());
+        if (s != null && mousePressed(s, event.getMouseX(), event.getMouseY(), event.getButton())) event.setCanceled(true);
+    }
+    private static boolean mousePressed(Session s, double mouseX, double mouseY, int button) {
         s.refresh();
         if (s.expanded) {
-            boolean handled = s.panel.click(event.getMouseX(), event.getMouseY(), event.getButton());
-            if (handled || !s.plan.docked()) { s.blockedMouse.add(event.getButton()); event.setCanceled(true); }
-        } else if (s.opener != null && s.opener.contains(event.getMouseX(), event.getMouseY()) && event.getButton() == 0) {
-            s.blockedMouse.add(event.getButton()); s.open(); event.setCanceled(true);
+            boolean handled = s.panel.click(mouseX, mouseY, button);
+            if (handled || !s.plan.docked()) { s.blockedMouse.add(button); return true; }
+        } else if (s.opener != null && s.opener.contains(mouseX, mouseY) && button == 0) {
+            s.blockedMouse.add(button); s.open(); return true;
         }
+        return false;
     }
     private void release(ScreenEvent.MouseButtonReleased.Pre event) {
         Session s = session(event.getScreen());
-        if (s != null && (s.blockedMouse.remove(event.getButton())
-                || s.expanded && (!s.plan.docked() || s.plan.panel().contains(event.getMouseX(), event.getMouseY())))) event.setCanceled(true);
+        if (s != null && mouseReleased(s, event.getMouseX(), event.getMouseY(), event.getButton())) event.setCanceled(true);
+    }
+    private static boolean mouseReleased(Session s, double mouseX, double mouseY, int button) {
+        return s.blockedMouse.remove(button)
+                || s.expanded && (!s.plan.docked() || s.plan.panel().contains(mouseX, mouseY));
     }
     private void drag(ScreenEvent.MouseDragged.Pre event) {
         Session s = session(event.getScreen());
