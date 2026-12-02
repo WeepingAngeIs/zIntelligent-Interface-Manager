@@ -74,6 +74,14 @@ The single consolidated artifact is [IIM-focus-evidence-10b12be90d0bf7525a399094
 
 All 63 IIM classes outside RecipePanel and its nested classes match the earlier green keyboard candidate byte-for-byte. All 46 nonclient classes match the earlier green `76c2f1d480bf` candidate. These comparisons support scoped reuse; they do not relabel earlier interactions as latest-JAR executions. The current run did not repeat keyboard scenarios, Protein brewing, fill, source validation or headless suites. Earlier headless results have logs/results and no screenshots; separate baseline visual captures retain their narrower scope.
 
+### Uncovered rapid-search and edit continuation
+
+The `search-input` scope preserves the exact `10b12be90d0bf` candidate and all previous passing evidence. It runs only the uncovered physical query-replacement and clipboard/edit sequence in the same approved Storage/EMI fixture. Production code is not rebuilt; a source-diff gate rejects any attempt to reuse the pin after a production change.
+
+The test types four successive queries in each of eight native key streams and checks that the final query owns the displayed result. It also covers no-results recovery, Ctrl+A/C/X/V, Home/Delete/type/End, and clearing back to the whole catalog at compact scale. The retained Storage menu, inventory, Storage query and EMI query must remain unchanged. Read-only observations record index snapshot identity, bounded worker/queue state, actual search compute time and request-to-first-render time. The native batch duration includes typing and process/tick scheduling. Frame intervals include software rendering and the existing 30 FPS cap; these are warm fixture measurements, not full-pack startup, rejoin or hardware FPS results.
+
+The current original images and `search-input-metrics.json` belong to the new harness run. The previous complete-notice images are retained under `reused-text-10b12be90d0b/`; existing focus and recipe evidence retains its prior directories and provenance. This section defines the additional check, not its outcome: consult the emitted manifest before reporting success. No CobbleDex artifact is added or substituted.
+
 ## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.

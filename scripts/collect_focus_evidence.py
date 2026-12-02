@@ -122,7 +122,7 @@ for partial in focus.get('partial_runs', []):
         shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
 
 focus_reuse = {}
-if scope == 'text-only':
+if scope in {'text-only', 'search-input'}:
     prior = focus.get('reused_focus', {})
     source = Path('build/reused-focus-green')
     prior_manifest = read(source / 'manifest.json')
@@ -138,7 +138,7 @@ if scope == 'text-only':
     valid_jar = len(previous_jars) == 1 and digest(previous_jars[0]) == prior.get('sha256')
     check('reused_focus_jar_identity', valid_jar)
     focus_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'),
-                  'scope': 'Earlier keyboard/focus/shortcut/fullscreen results retain their original JAR and run; the refreshed Details snapshot is tested in the current run.',
+                  'scope': 'Earlier keyboard/focus/shortcut/fullscreen results retain their original JAR and run; consult current_scenario_selection for the new checks.',
                   'unchanged_outside_recipe_panel': False, 'directory': destination.name,
                   'visual_review_limit': 'The earlier compact End capture showed a transient loading notice; it is not proof that the complete original notice survived refresh.'}
     if valid_jar and candidate.is_file():
@@ -154,6 +154,23 @@ if scope == 'text-only':
                            compared_classes=len(previous), changed_classes=changed)
     check('unchanged_keyboard_and_other_classes', focus_reuse['unchanged_outside_recipe_panel'], focus_reuse)
     write(root / 'reused-focus-comparison.json', focus_reuse)
+
+latest_reuse = {}
+if scope == 'search-input':
+    prior = focus.get('reused_latest', {})
+    source = Path('build/reused-latest-passing')
+    prior_manifest = read(source / 'manifest.json')
+    prior_run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{prior.get('run')}"
+    check('latest_passing_candidate_preserved', prior_manifest.get('batch_status') == 'passed'
+          and prior_manifest.get('candidate', {}).get('sha256') == prior.get('sha256') == pin.get('sha256')
+          and prior.get('production_commit') == pin.get('production_commit')
+          and prior_manifest.get('actions_run') == prior_run)
+    destination = root / 'reused-text-10b12be90d0b'
+    copy_reports(source / 'packaged', destination / 'packaged')
+    if (source / 'manifest.json').is_file():
+        shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
+    latest_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'), 'same_exact_candidate': True,
+                    'directory': destination.name, 'scope': 'Passing complete-notice refresh/resize evidence reused unchanged; no Details scenario repeated.'}
 
 # Export only handler call names for input-order diagnostics. The temporary
 # Minecraft class/decompilation is never copied into an artifact.
@@ -187,8 +204,10 @@ check('no_repeated_protein_or_fill_checks', flags.get('fill') is False and flags
 check('storage_inventory_conserved', flags.get('storage') is True and server.get('status', {}).get('finished') is True
       and server.get('overall_failed') is False and not server.get('failures'))
 results = probe.get('scenario_results', [])
-groups = {'bootstrap', 'text-snapshot', 'server-summary'} if scope == 'text-only' else {'bootstrap', 'focus-storage', 'focus-emi', 'focus-shortcuts', 'server-summary'}
-if focus.get('phase') == 'candidate' and scope != 'text-only':
+groups = ({'bootstrap', 'search-input', 'server-summary'} if scope == 'search-input'
+          else {'bootstrap', 'text-snapshot', 'server-summary'} if scope == 'text-only'
+          else {'bootstrap', 'focus-storage', 'focus-emi', 'focus-shortcuts', 'server-summary'})
+if focus.get('phase') == 'candidate' and scope not in {'text-only', 'search-input'}:
     groups |= {'text-normal', 'text-compact'}
 check('complete_focused_scenarios', probe.get('status') == 'passed' and not probe.get('failures')
       and not probe.get('pending_scenarios') and {row.get('group') for row in results} == groups
@@ -210,7 +229,7 @@ for row in probe.get('captures', []):
     succeeded = verified and row.get('failure_evidence') is False and any(
         result.get('step') == row.get('scenario') and result.get('status') == 'passed' for result in results)
     captures.append({'path': 'packaged/' + name, 'original_verified': verified, 'successful': succeeded, **row})
-expected = 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
+expected = 4 if scope == 'search-input' else 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
 check('original_captures', len([row for row in captures if row['successful']]) == expected
       and len({row['file'] for row in captures}) == len(captures), f'Expected {expected} successful original images.')
 if scope == 'text-only':
@@ -219,6 +238,23 @@ if scope == 'text-only':
     check('original_ready_notice_survives_refresh_and_resize', len(notice) > 100 and notice in full
           and snapshot.get('current_guide_revision', 0) > snapshot.get('initial_guide_revision', 0)
           and all(row.get('ui', {}).get('details_text') == full for row in captures if row['successful']))
+if scope == 'search-input':
+    measurements = probe.get('search_input', {})
+    samples = measurements.get('samples', [])
+    check('measured_physical_search_bursts', measurements.get('burst_samples') == 8 and len(samples) == 13
+          and sum(row.get('kind') == 'burst' and row.get('issued_search_requests', 0) >= 60 for row in samples) == 8
+          and {row.get('gui_scale') for row in samples} == {2, 3}
+          and all(row.get('status') == 'passed' for row in samples))
+    check('search_work_and_cache_bounded', bool(samples) and all(row.get('pending_query_capacity') == 1
+          and row.get('observed_peak_pending_queries', 2) <= 1 and row.get('observed_peak_active_workers', 2) <= 1
+          and row.get('item_index_snapshot_reused') is True and row.get('native_queries_and_inventory_preserved') is True
+          for row in samples))
+    check('clipboard_and_empty_result_recovery', {'copy-cut', 'paste-home-delete-end', 'no-results'} <= {row.get('label') for row in samples}
+          and all(row.get('result_count') == 0 for row in samples if row.get('label') == 'no-results')
+          and all(row.get('result_count') == measurements.get('item_index_size') for row in samples if row.get('label') == 'copy-cut'))
+    check('performance_report_identity', measurements.get('candidate_sha256') == pin.get('sha256')
+          and measurements.get('production_commit') == pin.get('production_commit')
+          and measurements.get('harness_commit') == commit and measurements.get('actions_run') == run)
 for step in ('INPUTS', 'COMPILE', 'VISUAL'):
     check('hosted_' + step.lower(), os.environ.get('IIM_' + step + '_OUTCOME') == 'success')
 passed = all(check['passed'] for check in checks) and not diagnostics
@@ -226,7 +262,7 @@ manifest = {
     'format': 1, 'batch_status': 'passed' if passed else 'failed_or_incomplete',
     'verification_commit': commit, 'actions_run': run, 'artifact_name': 'IIM-focus-evidence-' + commit,
     'candidate': pin, 'phase': focus.get('phase'), 'scope': focus.get('scope'),
-    'current_scenario_selection': scope, 'reused_focus': focus_reuse,
+    'current_scenario_selection': scope, 'reused_focus': focus_reuse, 'reused_latest': latest_reuse,
     'current_original_captures': captures, 'validation_checks': checks, 'collection_diagnostics': diagnostics,
     'reused_green': {'directory': green_dir.name, 'run': green_run, 'sha256': green_sha,
                     'original_metadata_preserved': True, 'logic_comparison': class_comparison,

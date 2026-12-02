@@ -1,7 +1,7 @@
 {
   "phase": "candidate",
   "candidate_source": "pinned",
-  "groups": "text-only",
+  "groups": "search-input",
   "baseline_commit": "ad52b5bf45717fd62bcd06cd3353a6d0945defd3",
   "green_run": 46813246044,
   "green_jar_artifact": "IIM-tested-packaged-46813246044",
@@ -17,5 +17,11 @@
     "jar_artifact": "IIM-focus-tested-46836872011",
     "sha256": "282401c642251043bb17c416be159f0a00f8f384ec0b76b1a1ae952f47517185"
   },
-  "scope": "Text readability and keyboard focus with exact existing Storage/EMI fixture; no Protein or fill execution"
+  "reused_latest": {
+    "run": 46838814107,
+    "artifact": "IIM-focus-evidence-10b12be90d0bf7525a3990948fb8b8b7e136bb0a",
+    "production_commit": "10b12be90d0bf7525a3990948fb8b8b7e136bb0a",
+    "sha256": "b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a"
+  },
+  "scope": "Rapid query replacement, clipboard/edit shortcuts and warm search measurements in the exact approved Storage/EMI fixture; original candidate preserved; no repeat of focus, Details, Protein or fill checks"
 }

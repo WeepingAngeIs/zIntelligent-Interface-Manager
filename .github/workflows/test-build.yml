@@ -85,6 +85,12 @@ jobs:
                   raise SystemExit('Focus-only scope cannot reuse earlier logic checks after these changes: ' + str(production_changes))
               focus, focus_build = True, focus_config['candidate_source'] == 'build'
               focus_groups = focus_config.get('groups', 'focus')
+              if not focus_build:
+                  pin = json.loads(Path('packaged-verification/candidate.json').read_text())
+                  changed_from_pin = subprocess.check_output(['git', 'diff', '--name-only', pin['production_commit'], 'HEAD',
+                      '--', 'src/main', 'build.gradle', 'settings.gradle', 'gradle.properties'], text=True).splitlines()
+                  if changed_from_pin:
+                      raise SystemExit('Pinned-JAR verification cannot cover changed production source: ' + str(changed_from_pin))
               core = packaged = False
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'core={str(core).lower()}\npackaged={str(packaged).lower()}\nfocus={str(focus).lower()}\nfocus_build={str(focus_build).lower()}\n')
@@ -344,6 +350,9 @@ jobs:
               prior = focus['reused_focus']
               download(prior['run'], prior['artifact'], 'build/reused-focus-green')
               download(prior['run'], prior['jar_artifact'], 'build/reused-focus-green-jar')
+          if focus.get('reused_latest'):
+              prior = focus['reused_latest']
+              download(prior['run'], prior['artifact'], 'build/reused-latest-passing')
           PY
           mkdir -p build/evidence/packaged
           java -version 2> build/evidence/packaged/java-version.txt
@@ -355,7 +364,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y xvfb xauth xdotool mesa-utils libgl1-mesa-dri libglx-mesa0
-      - name: Exercise text and keyboard focus only
+      - name: Exercise only the selected input continuation
         id: visual
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'

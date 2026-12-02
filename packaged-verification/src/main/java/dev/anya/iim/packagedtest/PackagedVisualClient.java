@@ -71,9 +71,10 @@ public final class PackagedVisualClient {
     private final String selectedGroups = System.getProperty("iim.packaged.groups", "all");
     private final boolean guideOnly = selectedGroups.equals("guide-only");
     private final boolean textOnly = selectedGroups.equals("text-only");
-    private final boolean focusOnly = selectedGroups.equals("focus") || textOnly;
+    private final boolean searchInputOnly = selectedGroups.equals("search-input");
+    private final boolean focusOnly = selectedGroups.equals("focus") || textOnly || searchInputOnly;
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
     private String snapshotNotice = "", snapshotText = "";
     private long snapshotRevision, snapshotStarted;
     private final long launched = System.nanoTime();
@@ -98,6 +99,14 @@ public final class PackagedVisualClient {
     private StorageContext retained;
     private GuideContext retainedGuide;
     private final List<Map<String, Object>> guideClicks = new ArrayList<>();
+    private final List<Map<String, Object>> searchSamples = new ArrayList<>();
+    private final List<Double> searchFrameIntervals = new ArrayList<>();
+    private Object searchIndexSnapshot;
+    private long searchIndexRevision, searchSampleStarted, searchSerialBefore, searchLastFrame;
+    private int searchIndexSize, searchQueuePeak, searchActivePeak;
+    private boolean searchSampleActive, searchSampleRecorded;
+    private String searchSampleLabel = "", searchSampleKind = "", searchExpectedQuery = "", searchExpectedItem = "";
+    private int searchExpectedCount;
 
     private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
     private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
@@ -119,9 +128,181 @@ public final class PackagedVisualClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
                 initializations.merge(event.getScreen(), 1, Integer::sum));
-        if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
+        if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
         if (guideOnly) steps.removeIf(step -> !List.of("bootstrap", "item-guide", "server-summary").contains(step.group()));
         manifest();
+    }
+
+    private void searchInputScenarios() {
+        step("bootstrap", "Prepare only the rapid-search input fixture", () -> { resize(1400, 900, 2); command("prepare"); },
+                () -> serverAt("prepared") && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+                "The unchanged packaged candidate and approved public dependencies are reused; no focus, Details, Protein or fill regression is repeated.", 120_000);
+        step("bootstrap", "Let startup notifications finish before measuring", () -> quietStarted = System.nanoTime(),
+                () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null,
+                "Measurements are warm UI samples on the existing 30 FPS software-rendered fixture, not full-pack performance.");
+        step("search-input", "Open actual Storage for the new edit sequence", () -> command("storage"), this::storageReady,
+                null, "Actual Storage/EMI widgets remain enabled and provide the retained native context.");
+        step("search-input", "Seed a native Storage query", () -> edit(storageBounds("chestSearchBounds"), "iron"),
+                () -> storageQuery().equals("iron") && storageSettled(), null, "Known public fixture text, entered with physical keys.");
+        step("search-input", "Seed a native EMI query", () -> edit(emiSearchBounds(), "diamond"),
+                () -> emiSearchText().equals("diamond") && !emiSearchFocused(), null, "Both native query values must survive the new edit sequences.");
+        step("search-input", "Open the packaged IIM user entry point", () -> {
+            retainStorage(); searchIndexSnapshot = read(ItemIndex.INSTANCE, "entries");
+            searchIndexRevision = ItemIndex.INSTANCE.revision(); searchIndexSize = ItemIndex.INSTANCE.size(); altR();
+        }, () -> expanded() && separate() && iimEditor().isFocused() && searchNativeContextIntact(), null,
+                "Use the unchanged Alt+R binding. No production search method or widget setter is called by this probe.");
+        step("search-input", "Warm the real search worker before sampling", () -> {
+            beginSearchSample("warm-up", "warm-up", "minecraft:oak_log", "minecraft:oak_log", 1);
+            rapidQueries("minecraft:oak_log");
+        }, this::searchSampleReady, null, "This initial sample is recorded separately and excluded from burst percentile summaries.");
+        List<String> targets = List.of("minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:apple", "minecraft:feather",
+                "minecraft:lapis_lazuli", "minecraft:nether_star", "minecraft:oak_log", "minecraft:ender_pearl");
+        for (int i = 0; i < targets.size(); i++) {
+            String target = targets.get(i), label = "burst-" + (i + 1);
+            String capture = i == targets.size() - 1 ? "search-01-normal-latest-query" : null;
+            step("search-input", "Rapid replacement " + label + " ends at " + target, () -> {
+                beginSearchSample(label, "burst", target, target, 1);
+                rapidQueries("minecraft:oak_planks", "@cobblemon", "zz_iim_no_such_item", target);
+            }, this::searchSampleReady, capture,
+                    "One native xdotool key stream replaces the query four times at 1 ms key delay; the final query must own the displayed result.");
+        }
+        step("search-input", "Recover to a genuine no-results query", () -> {
+            beginSearchSample("no-results", "no-results", "zz_iim_no_such_item_2026", "", 0);
+            rapidQueries("minecraft:iron_ingot", "zz_iim_no_such_item_2026");
+        }, this::searchSampleReady, "search-02-normal-no-results",
+                "The latest empty result must replace earlier populated results without touching either native search.");
+        step("search-input", "Return before setting the compact viewport", this::altR,
+                () -> !expanded() && searchNativeContextIntact(), null, "Close IIM normally after the burst, retaining the native menu.");
+        step("search-input", "Set compact geometry for clipboard input", () -> resize(1000, 750, 3),
+                () -> storageReady() && storageSettled() && mc.getWindow().getGuiScale() == 3
+                        && mc.getWindow().getScreenWidth() == 1000 && mc.getWindow().getScreenHeight() == 750
+                        && mc.screen == retained.screen() && mc.player.containerMenu.containerId == retained.menuId()
+                        && storageNumber("session") == retained.storageSession() && storageQuery().equals("iron")
+                        && emiSearchText().equals("diamond"), null,
+                "Resize is setup for the uncovered compact edit sequence; it must retain native screen/menu identity.");
+        step("search-input", "Open the compact IIM edit field", () -> { retainStorage(); altR(); },
+                () -> expanded() && iimEditor().isFocused() && searchNativeContextIntact(), null, "Refresh only the observed layout lifecycle baseline after resize.");
+        step("search-input", "Enter public fixture text to copy and cut", () -> {
+            beginSearchSample("clipboard-seed", "clipboard-seed", "minecraft:iron_ingot", "minecraft:iron_ingot", 1);
+            rapidQueries("minecraft:iron_ingot");
+        }, this::searchSampleReady, null, "Clipboard input is created by typing this public item ID; no existing clipboard value is read.");
+        step("search-input", "Copy and cut through native edit shortcuts", () -> {
+            beginSearchSample("copy-cut", "clipboard", "", "", searchIndexSize);
+            key("ctrl+a"); key("ctrl+c"); key("ctrl+x");
+        }, this::searchSampleReady, "search-03-compact-cut-empty-catalog",
+                "Ctrl+A/C/X must clear IIM and restore the complete item list while preserving Storage and EMI queries.");
+        step("search-input", "Paste and edit at Home and End", () -> {
+            beginSearchSample("paste-home-delete-end", "clipboard", "minecraft:iron_ingot", "minecraft:iron_ingot", 1);
+            key("ctrl+v"); key("Home"); key("Delete"); type("m"); key("End");
+        }, this::searchSampleReady, "search-04-compact-paste-and-edit",
+                "Ctrl+V uses only the text copied in the preceding step; Home/Delete/type/End restore the exact item query and result.");
+        step("search-input", "Return after the compact clipboard sequence", this::altR,
+                () -> !expanded() && searchNativeContextIntact(), null,
+                "Search, selection, clipboard and cursor-edit shortcuts must not mutate native menu contents or search values.");
+        step("server-summary", "Verify conservation after rapid edits", () -> command("verify_storage"),
+                () -> replyAfterCommand() && serverStatus.storage(), null, "Actual server-side inventory conservation, with no fill or brewing operation.");
+        step("server-summary", "Finish only the search-input fixture", () -> command("finish"),
+                () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+                "Earlier focus, Details and recipe evidence remains under its original run and candidate identity.");
+    }
+
+    private boolean searchNativeContextIntact() {
+        require(emiSearchText().equals("diamond"), "Rapid IIM editing changed the native EMI query");
+        require(ItemIndex.INSTANCE.complete() && ItemIndex.INSTANCE.revision() == searchIndexRevision
+                        && ItemIndex.INSTANCE.size() == searchIndexSize && read(ItemIndex.INSTANCE, "entries") == searchIndexSnapshot,
+                "Ordinary search input unexpectedly rebuilt or replaced the complete item metadata cache");
+        return focusParentIntact();
+    }
+
+    private void beginSearchSample(String label, String kind, String query, String item, int count) {
+        require(expanded() && iimEditor().isFocused(), "A measured search needs the actual focused IIM field");
+        searchNativeContextIntact();
+        searchSampleLabel = label; searchSampleKind = kind; searchExpectedQuery = query; searchExpectedItem = item; searchExpectedCount = count;
+        searchSampleStarted = System.nanoTime(); searchSerialBefore = searchSerial();
+        searchSampleActive = true; searchSampleRecorded = false; searchLastFrame = 0;
+        searchQueuePeak = 0; searchActivePeak = 0; searchFrameIntervals.clear();
+    }
+
+    private long searchSerial() {
+        return ((java.util.concurrent.atomic.AtomicLong) read(ItemIndex.INSTANCE, "searchSerial")).get();
+    }
+
+    private void rapidQueries(String... queries) {
+        List<String> arguments = new ArrayList<>(List.of("key", "--clearmodifiers", "--delay", "1"));
+        for (String query : queries) {
+            arguments.add("ctrl+a"); arguments.add("BackSpace");
+            for (char character : query.toCharArray()) arguments.add(switch (character) {
+                case ':' -> "colon"; case '_' -> "underscore"; case '@' -> "at";
+                default -> Character.toString(character);
+            });
+        }
+        enqueue(arguments.toArray(String[]::new));
+    }
+
+    private void observeSearchFrame() {
+        if (!searchInputOnly || !searchSampleActive) return;
+        long now = System.nanoTime();
+        if (searchLastFrame != 0 && searchFrameIntervals.size() < 4096)
+            searchFrameIntervals.add((now - searchLastFrame) / 1_000_000.0);
+        searchLastFrame = now;
+        var worker = (java.util.concurrent.ThreadPoolExecutor) read(ItemIndex.INSTANCE, "worker");
+        searchQueuePeak = Math.max(searchQueuePeak, worker.getQueue().size());
+        searchActivePeak = Math.max(searchActivePeak, worker.getActiveCount());
+    }
+
+    private boolean searchSampleReady() {
+        searchNativeContextIntact();
+        boolean coherent = iimEditor().isFocused() && iimEditor().getValue().equals(searchExpectedQuery)
+                && matches().size() == searchExpectedCount && (searchExpectedItem.isEmpty() || match(searchExpectedItem) == 0)
+                && !bool(panel(), "awaitingPaint") && ((Number) read(panel(), "queryStarted")).longValue() >= searchSampleStarted;
+        if (searchSampleRecorded) {
+            require(coherent, "A stale result replaced the final completed search result");
+            return true;
+        }
+        if (!coherent) return false;
+        var worker = (java.util.concurrent.ThreadPoolExecutor) read(ItemIndex.INSTANCE, "worker");
+        int queueCapacity = worker.getQueue().size() + worker.getQueue().remainingCapacity();
+        require(queueCapacity == 1 && worker.getMaximumPoolSize() == 1 && searchQueuePeak <= 1 && searchActivePeak <= 1,
+                "Search work is not bounded to one worker and one pending query");
+        double compute = ((Number) read(panel(), "searchMs")).doubleValue();
+        double paint = ((Number) read(panel(), "displayedLatencyMs")).doubleValue();
+        require(Double.isFinite(compute) && compute >= 0 && Double.isFinite(paint) && paint >= 0,
+                "Production search timing is not finite");
+        long requests = searchSerial() - searchSerialBefore;
+        require(requests >= (searchSampleKind.equals("burst") ? 60 : 1), "The physical input did not issue the expected search requests");
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("label", searchSampleLabel); row.put("kind", searchSampleKind); row.put("query", searchExpectedQuery);
+        row.put("result_count", matches().size()); row.put("final_item", searchExpectedItem); row.put("issued_search_requests", requests);
+        row.put("search_compute_ms", compute); row.put("request_to_first_render_ms", paint);
+        row.put("native_batch_start_to_observed_result_ms", (System.nanoTime() - searchSampleStarted) / 1_000_000.0);
+        row.put("gui_scale", mc.getWindow().getGuiScale()); row.put("item_index_size", searchIndexSize);
+        row.put("item_index_revision", searchIndexRevision); row.put("item_index_snapshot_reused", true);
+        row.put("pending_query_capacity", queueCapacity); row.put("observed_peak_pending_queries", searchQueuePeak);
+        row.put("observed_peak_active_workers", searchActivePeak); row.put("frame_interval_ms", statistics(searchFrameIntervals));
+        row.put("native_queries_and_inventory_preserved", true); row.put("status", "passed"); searchSamples.add(row);
+        searchSampleActive = false; searchSampleRecorded = true;
+        return true;
+    }
+
+    private static Map<String, Object> statistics(List<Double> values) {
+        List<Double> sorted = values.stream().sorted().toList();
+        if (sorted.isEmpty()) return Map.of("samples", 0);
+        return Map.of("samples", sorted.size(), "median", sorted.get((sorted.size() - 1) / 2),
+                "p95", sorted.get(Math.max(0, (int) Math.ceil(sorted.size() * 0.95) - 1)), "maximum", sorted.getLast());
+    }
+
+    private Map<String, Object> searchMetrics() {
+        Map<String, Object> data = new LinkedHashMap<>();
+        List<Map<String, Object>> bursts = searchSamples.stream().filter(row -> row.get("kind").equals("burst")).toList();
+        data.put("scope", "Actual keyboard query replacement and edit shortcuts in the pinned Storage/EMI fixture; warm UI timings only");
+        data.put("measurement_notes", "Production search compute and request-to-first-render counters are read without mutation. Native batch latency includes typing and process/tick scheduling. Frame intervals include the host software renderer and 30 FPS cap; no full-pack or hardware FPS claim.");
+        data.put("max_fps", 30); data.put("item_index_size", searchIndexSize); data.put("samples", List.copyOf(searchSamples));
+        data.put("burst_samples", bursts.size());
+        for (String metric : List.of("search_compute_ms", "request_to_first_render_ms", "native_batch_start_to_observed_result_ms"))
+            data.put(metric, statistics(bursts.stream().map(row -> ((Number) row.get(metric)).doubleValue()).toList()));
+        data.put("production_commit", property("iim.test.productionCommit")); data.put("candidate_sha256", property("iim.packaged.expectedSha256"));
+        data.put("harness_commit", property("iim.test.commit")); data.put("actions_run", property("iim.test.run"));
+        return data;
     }
 
     private void textScenarios() {
@@ -555,6 +736,7 @@ public final class PackagedVisualClient {
 
     private void frame(RenderFrameEvent.Post ignored) {
         if (finished || mc.getOverlay() != null) return;
+        observeSearchFrame();
         if (failureCapturePending) {
             try { capture(failureCaptureName, "failed scenario", "Original framebuffer retained after a failed assertion.", true); }
             catch (Throwable error) { System.out.println("IIM_PACKAGED_FAILURE_CAPTURE_UNAVAILABLE: " + error); }
@@ -1015,6 +1197,7 @@ public final class PackagedVisualClient {
         if (focusOnly) { data.put("focus_phase", focusBaseline ? "baseline" : "candidate"); data.put("protein_and_fill_executed", false); }
         if (textOnly) data.put("text_snapshot", Map.of("original_notice", snapshotNotice, "complete_text", snapshotText,
                 "initial_guide_revision", snapshotRevision, "current_guide_revision", ClientGuide.INSTANCE.revision()));
+        if (searchInputOnly) data.put("search_input", searchMetrics());
         data.put("current_run_groups", steps.stream().map(Step::group).distinct().toList());
         if (guideOnly) data.put("earlier_evidence_reused", Map.of("actions_run", PRIOR_PACKAGED_RUN,
                 "harness_commit", "26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb", "original_captures", 10,
@@ -1038,7 +1221,10 @@ public final class PackagedVisualClient {
                         : "Universal modal keyboard/character isolation: tested Alt+R/search paths do not establish every shortcut or pre-focused search case"));
         data.put("overlays_disabled_for_test", false); data.put("synthetic_screen_used", false);
         data.put("headless_results_are_not_screenshots", true); data.put("recorded_at_utc", Instant.now().toString());
-        try { Files.writeString(output.resolve("packaged-manifest.json"), JSON.toJson(data), StandardCharsets.UTF_8); }
+        try {
+            Files.writeString(output.resolve("packaged-manifest.json"), JSON.toJson(data), StandardCharsets.UTF_8);
+            if (searchInputOnly) Files.writeString(output.resolve("search-input-metrics.json"), JSON.toJson(searchMetrics()), StandardCharsets.UTF_8);
+        }
         catch (Exception error) { throw new IllegalStateException("Cannot write packaged evidence manifest", error); }
     }
 

@@ -351,7 +351,7 @@ public final class PackagedFixtures {
     }
 
     private boolean guideOnly() { return groups.equals("guide-only"); }
-    private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only"); }
+    private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only") || groups.equals("search-input"); }
     private List<String> requiredChecks() { return focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
     private void verifyRuntimeJar() {
