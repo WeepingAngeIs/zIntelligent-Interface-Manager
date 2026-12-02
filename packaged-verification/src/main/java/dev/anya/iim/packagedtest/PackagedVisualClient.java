@@ -354,10 +354,13 @@ public final class PackagedVisualClient {
         Rect b = bounds(); int guiWidth = mc.getWindow().getGuiScaledWidth(), guiHeight = mc.getWindow().getGuiScaledHeight();
         String reference = "world-00-" + (mc.getWindow().getGuiScale() == 2 ? "normal" : "compact") + "-reference.png";
         Path referencePath = output.resolve(reference);
-        // The empty bookmark margin stays clear of EMI controls. Compare real
-        // world pixels here, not merely a geometry claim or color-count heuristic.
-        Rect sample = new Rect(8, Math.max(30, guiHeight / 3), Math.max(1, b.x() - 16),
-                Math.max(1, guiHeight - 30 - Math.max(30, guiHeight / 3)));
+        // Native chat releases the camera but also reveals its history at the
+        // bottom. Use a fixed middle-left world band above that history, clear
+        // of the card, HUD and EMI controls at both supported fixture sizes.
+        // Compare original world pixels without altering either framebuffer.
+        int sampleTop = Math.max(30, guiHeight / 3);
+        Rect sample = new Rect(8, sampleTop, Math.max(1, b.x() - 16),
+                Math.max(1, guiHeight * 3 / 5 - sampleTop));
         int total = 0, matched = 0; long difference = 0;
         Set<Integer> originalColors = new java.util.HashSet<>();
         try (InputStream input = Files.newInputStream(referencePath); NativeImage original = NativeImage.read(input)) {
@@ -387,6 +390,7 @@ public final class PackagedVisualClient {
         result.put("panel_bounds", b); result.put("viewport_gui_width", guiWidth); result.put("viewport_gui_height", guiHeight);
         result.put("uncovered_by_iim_card_fraction", 1 - b.width() * (double) b.height() / (guiWidth * guiHeight));
         result.put("sample_gui_bounds", sample); result.put("sampled_original_world_pixels", total);
+        result.put("sample_scope", "Fixed middle-left world band above native chat history; original framebuffer pixels unchanged");
         result.put("original_world_colors", originalColors.size()); result.put("world_pixel_match_fraction", match);
         result.put("per_channel_match_tolerance", 8); result.put("minimum_world_match_fraction", 0.85);
         result.put("mean_absolute_channel_difference", total == 0 ? 255 : difference / (total * 3.0));

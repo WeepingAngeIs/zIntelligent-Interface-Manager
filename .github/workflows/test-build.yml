@@ -344,6 +344,8 @@ jobs:
               prior = focus['reused_recovery']
               download(prior['run'], prior['artifact'], 'build/reused-world-baseline')
               download(prior['run'], prior['jar_artifact'], 'build/reused-world-baseline-jar')
+              for partial in focus.get('visibility_partial_runs', []):
+                  download(partial['run'], partial['artifact'], 'build/reused-visibility-partial-' + str(partial['run']))
           else:
               download(focus['green_run'], focus['green_evidence_artifact'], 'build/reused-green')
           if not world_visible and focus.get('focus_baseline_run'):

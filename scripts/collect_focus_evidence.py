@@ -81,6 +81,23 @@ world_input = Path('build/reused-world-baseline')
 world_history = root / 'reused-recovery-cc52059c8b1b'
 if world_visible:
     copy_reports(world_input, world_history)
+visibility_partial_evidence = []
+for partial in (focus.get('visibility_partial_runs', []) if world_visible else []):
+    source = Path('build/reused-visibility-partial-' + str(partial['run']))
+    destination = root / ('partial-visibility-' + str(partial['run']))
+    copy_reports(source / 'packaged', destination / 'packaged')
+    original = read(source / 'manifest.json')
+    partial_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{partial['run']}"
+    check('prior_visibility_attempt_' + str(partial['run']),
+          original.get('actions_run') == partial_url
+          and original.get('candidate', {}).get('sha256') == pin.get('sha256')
+          and original.get('current_scenario_selection') == 'world-visible'
+          and original.get('batch_status') == 'failed_or_incomplete')
+    if (source / 'manifest.json').is_file():
+        shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
+    visibility_partial_evidence.append(partial | {'directory': destination.name, 'actions_run': partial_url,
+        'candidate_sha256': pin.get('sha256'), 'original_metadata_preserved': True,
+        'current_pass_claim': False})
 green_input = world_input / 'reused-green-ad52b5bf4571' if world_visible else Path('build/reused-green')
 green = read(green_input / 'manifest.json')
 green_dir = world_history / 'reused-green-ad52b5bf4571' if world_visible else root / 'reused-green-ad52b5bf4571'
@@ -365,6 +382,9 @@ if world_visible:
         verified = verified and observation.get('world_pixel_match_fraction', 0) >= 0.85
         verified = verified and observation.get('per_channel_match_tolerance') == 8 and observation.get('minimum_world_match_fraction') == 0.85
         verified = verified and observation.get('current_rendered_hits_inside_card') is True and observation.get('world_pixels_modified_by_probe') is False
+        sample = observation.get('sample_gui_bounds', {})
+        verified = verified and sample == {'x': 8, 'y': max(30, h // 3), 'width': max(1, box.get('x', 0) - 16),
+                                          'height': max(1, h * 3 // 5 - max(30, h // 3))}
         world_details.append({'file': row['file'], 'passed': bool(verified), 'world_pixel_match_fraction': observation.get('world_pixel_match_fraction'),
                               'uncovered_by_iim_card_fraction': observation.get('uncovered_by_iim_card_fraction'), 'panel_bounds': box})
     check('every_owned_view_keeps_actual_world_visible', {row['file'] for row in surfaces} == surface_names
@@ -482,7 +502,7 @@ manifest = {
     'verification_commit': commit, 'actions_run': run, 'artifact_name': 'IIM-focus-evidence-' + commit,
     'candidate': pin, 'phase': focus.get('phase'), 'scope': focus.get('scope'),
     'current_scenario_selection': scope, 'reused_focus': focus_reuse, 'reused_latest': latest_reuse, 'reused_search': search_reuse,
-    'reused_recovery': recovery_reuse,
+    'reused_recovery': recovery_reuse, 'partial_visibility_attempts': visibility_partial_evidence,
     'current_original_captures': captures, 'validation_checks': checks, 'collection_diagnostics': diagnostics,
     'reused_green': {'directory': str(green_dir.relative_to(root)), 'run': green_run, 'sha256': green_sha,
                     'original_metadata_preserved': True, 'logic_comparison': class_comparison,

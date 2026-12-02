@@ -1,6 +1,6 @@
 {
   "phase": "candidate",
-  "candidate_source": "build",
+  "candidate_source": "pinned",
   "groups": "world-visible",
   "baseline_commit": "ad52b5bf45717fd62bcd06cd3353a6d0945defd3",
   "green_run": 46813246044,
@@ -69,6 +69,15 @@
     "recipe_and_guide_before": "Separate mode filled the entire viewport with an opaque color and used an almost full-screen panel; existing evidence is not compliant with the new visibility requirement.",
     "configuration": "Existing color/side/separate toolbar controls only; client preferences and server disclosure rules are files; no IIM-owned standalone config screen is registered.",
     "production_change": "IimClient rendering and separate-card bounds only; raw mouse and keyboard/character ownership blocks remain identical to cc52059c8b1b.",
-    "new_checks": "Actual normal/compact framebuffer comparisons with native world references; item/recipe/Guide/Details visibility, toolbar clicks, outside-card input isolation, open resize, saved item query and Guide filter across Alt+R."
-  }
+    "new_checks": "Actual normal/compact framebuffer comparisons with native world references; item/recipe/Guide/Details visibility, toolbar clicks, outside-card input isolation, open resize, saved item query and Guide filter across Alt+R.",
+    "reference_measurement_correction": "At run 46940119351 normal/compact item captures kept the world visible but reference chat history overlapped the sample. The fixed middle-left band y=height/3 through 3*height/5 excludes chat/HUD and includes actual sky/floor; no pixels altered, tolerance 8 and match threshold 0.85 unchanged. Reuse exact 65ec65c120cf JAR; no rebuild."
+  },
+  "visibility_partial_runs": [
+    {
+      "run": 46940119351,
+      "artifact": "IIM-focus-evidence-65ec65c120cff37ab159a57cb1269d93cd5403a9",
+      "harness_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
+      "reason": "The native-chat reference exposed history over the original lower-margin sample. Images are unchanged; sampled world above chat matches at both sizes, but downstream Guide/toolbar checks did not execute. Continue the unfinished visibility scope with a fixed world-only band and the same threshold and packaged JAR."
+    }
+  ]
 }
