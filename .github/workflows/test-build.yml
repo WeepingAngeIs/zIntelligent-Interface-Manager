@@ -11,9 +11,9 @@ on:
         type: choice
         options: [packaged, core, all]
       packaged_groups:
-        description: 'Rendered scope; guide-only reuses the completed Storage/fill/brewing results'
+        description: 'Rendered scope; changed-candidate acceptance requires all, guide-only is diagnostic'
         required: true
-        default: guide-only
+        default: all
         type: choice
         options: [guide-only, all]
 
@@ -156,7 +156,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      IIM_PACKAGED_GROUPS: ${{ inputs.packaged_groups || 'guide-only' }}
+      IIM_PACKAGED_GROUPS: ${{ inputs.packaged_groups || 'all' }}
     steps:
       - name: Check out the exact verification commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -177,9 +177,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 46523570591 --repo "$GITHUB_REPOSITORY" --name IIM-test-235d24915758adada01078f52fe79302629463ba --dir packaged-verification/inputs/candidate
-          gh run download 46523570591 --repo "$GITHUB_REPOSITORY" --name IIM-evidence-235d24915758adada01078f52fe79302629463ba --dir build/reused-original
-          gh run download 46809789741 --repo "$GITHUB_REPOSITORY" --name IIM-packaged-evidence-26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb --dir build/reused-packaged-original
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          candidate = json.loads(Path('packaged-verification/candidate.json').read_text())
+          artifacts = [
+              (candidate['build_run_id'], candidate['jar_artifact'], 'packaged-verification/inputs/candidate'),
+              (candidate['build_run_id'], candidate['evidence_artifact'], 'build/reused-original'),
+              (46809789741, 'IIM-packaged-evidence-26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb', 'build/reused-packaged-original'),
+              (46811019464, 'IIM-packaged-evidence-87427d2fa6c9e7e329ddb38240365c609e0a88e9', 'build/reused-input-failure'),
+          ]
+          for run, name, destination in artifacts:
+              subprocess.run(['gh', 'run', 'download', str(run), '--repo', os.environ['GITHUB_REPOSITORY'],
+                              '--name', name, '--dir', destination], check=True)
+          PY
           mkdir -p build/evidence/packaged
           java -version 2> build/evidence/packaged/java-version.txt
           python3 scripts/prepare_packaged_fixture.py
@@ -215,7 +226,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: IIM-tested-packaged-235d24915758-${{ github.run_id }}
+          name: IIM-tested-packaged-${{ github.run_id }}
           path: packaged-verification/inputs/candidate/
           if-no-files-found: error
           retention-days: 7

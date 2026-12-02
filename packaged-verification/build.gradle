@@ -11,7 +11,9 @@ repositories { mavenCentral() }
 // This is an independent test project. It never compiles or loads IIM's main
 // source output. The previously emitted, hash-checked IIM JAR is compile-only
 // here and is loaded by NeoForge from each disposable runtime's mods directory.
-def candidate = file('inputs/candidate/intelligent-interface-manager-1.21.1-0.1.0-test.235d24915758.jar')
+def candidateIdentity = new groovy.json.JsonSlurper().parse(file('candidate.json'))
+if (!(candidateIdentity.sha256 ==~ /[0-9a-f]{64}/)) throw new GradleException('An exact candidate SHA-256 is required')
+def candidate = file("inputs/candidate/${candidateIdentity.filename}")
 dependencies { compileOnly files(candidate) }
 
 neoForge {
@@ -42,10 +44,10 @@ neoForge {
             systemProperty 'iim.packagedTest', 'true'
             systemProperty 'iim.packaged.profile', 'storage-emi-jei-cobblemon'
             systemProperty 'iim.packaged.groups', providers.gradleProperty('packagedGroups').getOrElse('all')
-            systemProperty 'iim.packaged.expectedSha256', '7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d'
+            systemProperty 'iim.packaged.expectedSha256', candidateIdentity.sha256
             systemProperty 'iim.packaged.output', project.file('../build/evidence/packaged').absolutePath
             systemProperty 'iim.test.commit', providers.gradleProperty('testCommit').getOrElse('unspecified')
-            systemProperty 'iim.test.productionCommit', '235d24915758adada01078f52fe79302629463ba'
+            systemProperty 'iim.test.productionCommit', candidateIdentity.production_commit
             systemProperty 'iim.test.run', providers.gradleProperty('testRun').getOrElse('unspecified')
             systemProperty 'iim.test.jarName', candidate.name
         }

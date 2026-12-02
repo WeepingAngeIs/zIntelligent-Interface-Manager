@@ -1,0 +1,10 @@
+{
+  "production_commit": "76c2f1d480bf0196bf94b0f2f888e2486a9ee67a",
+  "filename": "intelligent-interface-manager-1.21.1-0.1.0-test.76c2f1d480bf.jar",
+  "sha256": "21228074c4511998335866b3f36d3d8cea62cefb01bc5b61a15081f7a4fd433f",
+  "bytes": 166134,
+  "build_run_id": 46812433963,
+  "build_run_url": "https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46812433963",
+  "jar_artifact": "IIM-test-76c2f1d480bf0196bf94b0f2f888e2486a9ee67a",
+  "evidence_artifact": "IIM-evidence-76c2f1d480bf0196bf94b0f2f888e2486a9ee67a"
+}

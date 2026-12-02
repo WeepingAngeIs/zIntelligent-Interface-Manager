@@ -11,12 +11,17 @@ if os.environ.get('GITHUB_ACTIONS') != 'true':
 
 root = Path('packaged-verification')
 pins = json.loads((root / 'dependencies.json').read_text())
-candidate_name = 'intelligent-interface-manager-1.21.1-0.1.0-test.235d24915758.jar'
-expected = '7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d'
+identity = json.loads((root / 'candidate.json').read_text())
+candidate_name = identity['filename']
+expected = identity['sha256']
 candidate = root / 'inputs/candidate' / candidate_name
+if (candidate.parent / 'COMMIT.txt').read_text().strip() != identity['production_commit']:
+    raise SystemExit('The candidate artifact was built from a different production commit.')
+if (candidate.parent / 'ACTIONS_RUN.txt').read_text().strip() != identity['build_run_url']:
+    raise SystemExit('The candidate artifact came from a different build run.')
 if not candidate.is_file() or hashlib.sha256(candidate.read_bytes()).hexdigest() != expected:
     raise SystemExit('The original packaged IIM artifact is missing or its SHA-256 changed.')
-if candidate.stat().st_size != 165442:
+if candidate.stat().st_size != identity['bytes']:
     raise SystemExit('The original packaged IIM byte size changed.')
 
 evidence = Path('build/evidence/packaged')
@@ -48,7 +53,7 @@ for side in ('server', 'client'):
 
 (evidence / 'dependency-manifest.json').write_text(json.dumps({
     'scope': 'Exact packaged IIM with pinned public Storage, EMI/JEI and Cobblemon fixture; not a complete Unyielding pack',
-    'production_commit': '235d24915758adada01078f52fe79302629463ba',
-    'candidate': {'filename': candidate_name, 'sha256': expected, 'bytes': 165442},
+    'production_commit': identity['production_commit'],
+    'candidate': identity,
     'dependencies': verified,
 }, indent=2) + '\n')

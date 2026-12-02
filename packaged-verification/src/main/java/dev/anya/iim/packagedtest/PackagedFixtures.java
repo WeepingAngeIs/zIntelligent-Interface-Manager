@@ -64,7 +64,6 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 public final class PackagedFixtures {
     public static final String ID = "iim_packaged_test";
     public static final String PLAYER = "IIMPackagedDemo";
-    public static final String EXPECTED_IIM_SHA256 = "7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d";
     public static final ResourceLocation REFERENCE_PACK = id("pack_reference");
     public static final String REFERENCE_PACK_ID = "mod/" + REFERENCE_PACK;
     public static final ResourceLocation PROTEIN_RECIPE = ResourceLocation.parse("cobblemon:brewing_stand/protein_in_brewing_stand");
@@ -76,6 +75,7 @@ public final class PackagedFixtures {
     private static Consumer<Status> receiver = ignored -> {};
     private final Path output = Path.of(System.getProperty("iim.packaged.output", "build/evidence/packaged")).toAbsolutePath();
     private final String groups = System.getProperty("iim.packaged.groups", "all");
+    private String verifiedIimSha256;
     private Session session;
 
     public PackagedFixtures(IEventBus modBus) {
@@ -349,17 +349,19 @@ public final class PackagedFixtures {
     private List<String> requiredChecks() { return guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
     private void verifyRuntimeJar() {
-        String expected = System.getProperty("iim.packaged.expectedSha256", EXPECTED_IIM_SHA256);
-        require(expected.equals(EXPECTED_IIM_SHA256), "Configured production JAR hash is not the authorized delivered artifact");
+        String expected = System.getProperty("iim.packaged.expectedSha256");
+        require(expected != null && expected.matches("[0-9a-fA-F]{64}"),
+            "iim.packaged.expectedSha256 must explicitly identify the candidate with a 64-hex SHA-256 digest");
         Path jar = ModList.get().getModFileById("iim").getFile().getFilePath().toAbsolutePath().normalize();
         require(Files.isRegularFile(jar) && jar.getFileName().toString().endsWith(".jar")
                 && jar.getParent().getFileName().toString().equals("mods"), "IIM must load from an actual JAR in this run's mods directory: " + jar);
         try {
             String actual = sha256(Files.readAllBytes(jar));
-            require(actual.equals(EXPECTED_IIM_SHA256), "Loaded IIM JAR hash differs from the delivered artifact: " + actual);
+            require(actual.equalsIgnoreCase(expected), "Loaded IIM JAR hash differs from the explicitly pinned candidate: " + actual);
             String codeSource = Iim.class.getProtectionDomain().getCodeSource().getLocation().toString();
             require(codeSource.contains(jar.getFileName().toString()) && !codeSource.contains("/build/classes/"),
                 "IIM class code source does not identify the verified packaged JAR: " + codeSource);
+            verifiedIimSha256 = actual;
             String side = FMLEnvironment.dist == Dist.CLIENT ? "client" : "server";
             Map<String, Object> report = new LinkedHashMap<>();
             report.put("side", side); report.put("iim_jar", jar.toString()); report.put("sha256", actual);
@@ -388,7 +390,7 @@ public final class PackagedFixtures {
         report.put("harness_commit", System.getProperty("iim.test.commit", "unspecified"));
         report.put("production_commit", System.getProperty("iim.test.productionCommit", "unspecified"));
         report.put("actions_run", System.getProperty("iim.test.run", "unspecified"));
-        report.put("iim_jar_sha256", EXPECTED_IIM_SHA256); report.put("source_generation", ServerCatalog.generation(player.server));
+        report.put("iim_jar_sha256", verifiedIimSha256); report.put("source_generation", ServerCatalog.generation(player.server));
         report.put("checks", List.copyOf(session.checks)); report.put("failure", session.failure);
         report.put("failures", List.copyOf(session.failures)); report.put("overall_failed", session.failed);
         report.put("required_scope", groups); report.put("required_checks", requiredChecks());

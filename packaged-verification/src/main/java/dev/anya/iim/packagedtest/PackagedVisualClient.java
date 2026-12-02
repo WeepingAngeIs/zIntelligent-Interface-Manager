@@ -91,10 +91,13 @@ public final class PackagedVisualClient {
     private String status = "running", failureCaptureName = "";
     private String awaitedStage = "";
     private StorageContext retained;
+    private GuideContext retainedGuide;
+    private final List<Map<String, Object>> guideClicks = new ArrayList<>();
 
     private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
     private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
                                   boolean drawer, int initCount, int openingCount, String inventory) {}
+    private record GuideContext(Screen screen, Object menu, int menuId, int initCount, int openingCount) {}
 
     public PackagedVisualClient(IEventBus ignored) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
@@ -224,7 +227,10 @@ public final class PackagedVisualClient {
         step("item-guide", "Open an independent native context for source checks", () -> { resize(1400, 900, 2); command("craft"); },
                 () -> mc.screen instanceof CraftingScreen && session() != null && !expanded(), null,
                 "Independent source-guide checks can still run after a Storage/fill integration failure.");
-        step("item-guide", "Open the player Item Guide entry point", this::altR,
+        step("item-guide", "Clear native EMI search for populated-overlay regression", () -> edit(emiSearchBounds(), ""),
+                () -> mc.screen instanceof CraftingScreen && !expanded() && emiSearchText().isEmpty(), null,
+                "Real input clears EMI's filter; its populated item overlay remains active underneath IIM throughout the guide checks.");
+        step("item-guide", "Open the player Item Guide entry point", () -> { retainGuideContext(); altR(); },
                 () -> expanded() && separate(), null, "Actual packaged viewer; no synthetic guide screen.");
         step("item-guide", "Search the enabled loot example", () -> searchIim("minecraft:totem_of_undying"),
                 () -> match("minecraft:totem_of_undying") >= 0, null, "Search the actual registered item.");
@@ -299,6 +305,7 @@ public final class PackagedVisualClient {
             if (mc.level == null || mc.player == null || mc.getConnection() == null || mc.getOverlay() != null) return;
             if (stepIndex >= steps.size()) { complete(); return; }
             Step step = steps.get(stepIndex);
+            if (step.group().equals("item-guide") && retainedGuide != null) guideContextIntact();
             observeServerFailure(step);
             if (!stepRunning) {
                 stepRunning = true; stepStarted = System.nanoTime(); stableTicks = 0; renderFrames = 0; captureDone = false;
@@ -458,13 +465,14 @@ public final class PackagedVisualClient {
     }
 
     private void verifyRuntime() throws Exception {
+        String expectedIim = property("iim.packaged.expectedSha256").toLowerCase(java.util.Locale.ROOT);
+        require(expectedIim.matches("[0-9a-f]{64}"), "An explicit 64-hex candidate IIM SHA-256 is required");
         Map<String, String> pins = Map.of(
-                "iim", "7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d",
+                "iim", expectedIim,
                 "anyastorage", "7c4efed5b7cc3f93db029ba235d153366848fb33a3cf6b018dd7343281562912",
                 "emi", "b68691f94f0727fc517cac2ab55bd6658d1179cc8cc715fe610b60c37469bc4c",
                 "jei", "f8f2d378f6291bb003e7aeb0675917227df5a428aa0842453ec3235d82ad735b",
                 "cobblemon", "89306baca7b4332fc4dcc448507b45ca0133254c70f77990a63c500ed9a7b863");
-        require(property("iim.packaged.expectedSha256").equals(pins.get("iim")), "Requested IIM identity differs from the authorized original JAR");
         Map<String, Object> loadedFiles = new LinkedHashMap<>();
         Path iimFile = null;
         for (var pin : pins.entrySet()) {
@@ -658,7 +666,38 @@ public final class PackagedVisualClient {
                 && recipe.inputs().get(0).alternatives().stream().anyMatch(stack -> stackId(stack).equals("cobblemon:pp_up"))
                 && recipe.inputs().get(1).alternatives().stream().anyMatch(stack -> stackId(stack).equals("cobblemon:kelpsy_berry"));
     }
-    private void clickGet() { Rect b = bounds(); click(b.right() - 52, b.y() + 57); }
+    private void clickGet() {
+        guideContextIntact();
+        require(expanded() && !bool(panel(), "guide"), "Get click requires the actual IIM recipe page");
+        Rect b = bounds(); double x = b.right() - 52, y = b.y() + 57;
+        boolean drawnGetHit = false;
+        for (Object hit : (List<?>) read(panel(), "hits")) {
+            if (((Rect) read(hit, "box")).contains(x, y)
+                    && ((String) read(hit, "tooltip")).startsWith("How to get this item")) {
+                drawnGetHit = true; break;
+            }
+        }
+        require(drawnGetHit, "The actual rendered Get button does not contain the intended native click");
+        guideClicks.add(Map.of("item", stackId((ItemStack) read(panel(), "selected")), "gui_x", x, "gui_y", y,
+                "native_screen", mc.screen.getClass().getName(), "menu_id", mc.player.containerMenu.containerId,
+                "emi_query", emiSearchText(), "rendered_get_hit_confirmed", true));
+        click(x, y);
+    }
+    private void retainGuideContext() {
+        require(mc.screen instanceof CraftingScreen && emiSearchText().isEmpty(),
+                "Guide regression requires the actual native crafting screen and unfiltered EMI");
+        retainedGuide = new GuideContext(mc.screen, mc.player.containerMenu, mc.player.containerMenu.containerId,
+                initializations.getOrDefault(mc.screen, 0), openingEvents);
+    }
+    private void guideContextIntact() {
+        require(retainedGuide != null && mc.screen == retainedGuide.screen(),
+                "IIM guide input escaped to another screen: " + (mc.screen == null ? "none" : mc.screen.getClass().getName()));
+        require(mc.player != null && mc.player.containerMenu == retainedGuide.menu()
+                && mc.player.containerMenu.containerId == retainedGuide.menuId(), "IIM guide input replaced its native menu");
+        require(initializations.getOrDefault(mc.screen, 0) == retainedGuide.initCount()
+                && openingEvents == retainedGuide.openingCount(), "IIM guide input invoked another screen lifecycle");
+        require(emiSearchText().isEmpty(), "The populated EMI overlay was filtered during the guide regression");
+    }
     private void returnToItems() { key("r"); key("BackSpace"); }
     private boolean guideReady() { return bool(panel(), "guide") && "ready".equals(ClientGuide.INSTANCE.status()) && !ClientGuide.INSTANCE.collecting(); }
 
@@ -748,19 +787,23 @@ public final class PackagedVisualClient {
         data.put("current_run_groups", steps.stream().map(Step::group).distinct().toList());
         if (guideOnly) data.put("earlier_evidence_reused", Map.of("actions_run", PRIOR_PACKAGED_RUN,
                 "harness_commit", "26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb", "original_captures", 10,
-                "scope", "Earlier Storage/EMI/native-fill/real-brewing evidence; not reexecuted or copied by this guide-only harness"));
+                "candidate_sha256", "7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d",
+                "same_candidate_as_current", property("iim.packaged.expectedSha256").equals("7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d"),
+                "scope", "Historical failed/partial run; these earlier groups are not reexecuted here and cannot verify a different candidate JAR"));
         data.put("full_pack_verified", false); data.put("unchanged_production_jar_verified", runtimeVerified);
         data.put("production_commit", property("iim.test.productionCommit")); data.put("harness_commit", property("iim.test.commit"));
         data.put("actions_run", property("iim.test.run")); data.put("candidate_jar", property("iim.test.jarName"));
         data.put("candidate_sha256", property("iim.packaged.expectedSha256")); data.put("runtime", runtime);
         data.put("inputs", "Actual xdotool/X11/GLFW key and button events; production Alt+R binding unchanged; fixture setup commands are separately identified.");
         data.put("input_log", List.copyOf(inputs)); data.put("expected_successful_captures", expectedCaptures);
+        data.put("item_guide_click_regression", List.copyOf(guideClicks));
         data.put("scenario_results", List.copyOf(results)); data.put("captures", List.copyOf(captures));
         data.put("pending_scenarios", steps.subList(Math.min(stepIndex, steps.size()), steps.size()).stream()
                 .map(step -> Map.of("group", step.group(), "step", step.name())).toList());
         data.put("failures", List.copyOf(failures)); data.put("server_status_events", List.copyOf(serverEvents));
         data.put("not_verified", List.of("Complete Cobblemon Unyielding overrides/resources and viewer addons", "Private installed profile byte identity",
-                "Universal screen repositioning", "Independent JEI-only overlay mode", "Full-pack startup/rejoin performance"));
+                "Universal screen repositioning", "Independent JEI-only overlay mode", "Full-pack startup/rejoin performance",
+                "Universal modal keyboard/character isolation: EMI also hooks before ScreenEvent; tested Alt+R/search paths do not establish every shortcut or pre-focused search case"));
         data.put("overlays_disabled_for_test", false); data.put("synthetic_screen_used", false);
         data.put("headless_results_are_not_screenshots", true); data.put("recorded_at_utc", Instant.now().toString());
         try { Files.writeString(output.resolve("packaged-manifest.json"), JSON.toJson(data), StandardCharsets.UTF_8); }
