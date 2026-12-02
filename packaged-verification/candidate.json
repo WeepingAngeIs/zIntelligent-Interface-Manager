@@ -1,10 +1,10 @@
 {
-  "production_commit": "76c2f1d480bf0196bf94b0f2f888e2486a9ee67a",
-  "filename": "intelligent-interface-manager-1.21.1-0.1.0-test.76c2f1d480bf.jar",
-  "sha256": "21228074c4511998335866b3f36d3d8cea62cefb01bc5b61a15081f7a4fd433f",
-  "bytes": 166134,
-  "build_run_id": 46812433963,
-  "build_run_url": "https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46812433963",
-  "jar_artifact": "IIM-test-76c2f1d480bf0196bf94b0f2f888e2486a9ee67a",
-  "evidence_artifact": "IIM-evidence-76c2f1d480bf0196bf94b0f2f888e2486a9ee67a"
+  "production_commit": "10b12be90d0bf7525a3990948fb8b8b7e136bb0a",
+  "filename": "intelligent-interface-manager-1.21.1-0.1.0-test.10b12be90d0b.jar",
+  "sha256": "b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a",
+  "bytes": 170418,
+  "build_run_id": 46838814107,
+  "build_run_url": "https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46838814107",
+  "jar_artifact": "IIM-focus-candidate-10b12be90d0bf7525a3990948fb8b8b7e136bb0a",
+  "evidence_artifact": "IIM-focus-build-evidence-10b12be90d0bf7525a3990948fb8b8b7e136bb0a"
 }

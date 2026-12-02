@@ -50,13 +50,31 @@ The single `IIM-focus-evidence-<verification commit>` artifact contains current 
 
 [Baseline run 46833810415](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46833810415), harness commit `04df366d223f1a7de787142d3960080820639b85`, reproduced two failures against the unchanged `76c2f1d480bf` JAR: returning with Alt+R appended `r` to the focused Storage query (`ironr`), and a focused EMI search consumed the opener (`diamondr`, IIM still collapsed). Two original failure frames, the passing initial Storage-owned typing frame and R/U/G frame, and the native input trace are preserved. Inventory conservation passed; no Protein or fill scenario ran. The client correction claims keyboard dispatch earlier and consumes the pending character callback from an owned toggle even when that key has just collapsed IIM.
 
-## Limits retained in the report
-
 ### Visual review of the focus pass
 
 [Run 46836872011](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46836872011), candidate `a2621c48bafb00d5c7ed9789771baedaeea10ee8`, passed 33 recorded steps with nine original captures. Native Storage/EMI focus ownership, return typing, R/U/G, and fullscreen passed with the exact public fixture. All 46 nonclient production classes matched the earlier green recipe/fill/brewing candidate.
 
 Image review found a narrower remaining text defect: the compact End capture contained a transient loading notice after the background guide refresh replaced the original notice. The green automated result is retained honestly with this limitation. The `text-only` continuation snapshots the completed notice for the reader, waits through an actual background guide revision for at least twelve seconds, checks that the exact complete text survives, reaches its end by keyboard, and rewraps it at normal scale. Earlier keyboard results are reused only after every IIM class outside RecipePanel matches byte-for-byte. Only the new text checks run; previous Protein/fill and focused-keyboard scenarios are not duplicated.
+
+### Completed text continuation and pinned candidate
+
+[Run 46838814107](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46838814107) passed all 13 steps in the rendered text-only continuation at production/verification commit `10b12be90d0bf7525a3990948fb8b8b7e136bb0a`. The exact tested JAR is `intelligent-interface-manager-1.21.1-0.1.0-test.10b12be90d0b.jar`, 170,418 bytes, SHA-256 `b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a`. Its immutable candidate is now pinned for reuse; no follow-up test run is required to record this result. Before any new production edit, restore `candidate_source` to `build` so the changed source cannot be mistaken for the pinned JAR.
+
+The ready server notice stayed unchanged while the guide revision advanced from 7 to 19 over at least twelve seconds. At 1000 x 750 / GUI scale 3, Details wrapped to 24 lines and End reached scroll position 8 with 16 visible rows. At 1400 x 900 / scale 2, the same complete text rewrapped to 16 lines. The native Storage menu/session and inventory remained intact. All three original frames were visually reviewed. The reader sees "Status when opened" and can close/reopen Details for a newer status; background guide updates continue normally.
+
+The single consolidated artifact is [IIM-focus-evidence-10b12be90d0bf7525a3990948fb8b8b7e136bb0a](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46838814107/artifacts/15582879395). It contains 60 original PNGs across this continuation and reused historical evidence, retaining every capture's original commit, JAR and run. The tested-JAR artifact is [IIM-focus-tested-46838814107](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46838814107/artifacts/15583429812).
+
+| Original capture in the consolidated artifact | Tested production commit / run | Scope |
+| --- | --- | --- |
+| `packaged/text-01-compact-full-notice.png` | `10b12be90d0b` / `46838814107` | Ready notice opened with the physical Details button at compact scale. |
+| `packaged/text-02-compact-end-after-refresh.png` | `10b12be90d0b` / `46838814107` | Final wrapped line remains accessible after a real background refresh. |
+| `packaged/text-03-normal-snapshot-after-resize.png` | `10b12be90d0b` / `46838814107` | Same complete notice rewrapped after resize to normal scale. |
+| `reused-focus-a2621c48bafb/packaged/focus-02-storage-focus-restored.png` | `a2621c48bafb` / `46836872011` | Native Storage search accepts `gold` after returning without another click. |
+| `reused-focus-a2621c48bafb/packaged/focus-04-emi-focus-restored.png` | `a2621c48bafb` / `46836872011` | Native EMI query remains `diamond`; physical return typing produces the expected `diamondx`. |
+
+All 63 IIM classes outside RecipePanel and its nested classes match the earlier green keyboard candidate byte-for-byte. All 46 nonclient classes match the earlier green `76c2f1d480bf` candidate. These comparisons support scoped reuse; they do not relabel earlier interactions as latest-JAR executions. The current run did not repeat keyboard scenarios, Protein brewing, fill, source validation or headless suites. Earlier headless results have logs/results and no screenshots; separate baseline visual captures retain their narrower scope.
+
+## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.
 
