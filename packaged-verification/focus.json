@@ -34,12 +34,14 @@
     "jar_artifact": "IIM-focus-tested-46838814107"
   },
   "last_completed": {
-    "scope": "fill-recovery",
-    "run": 46934493853,
-    "harness_commit": "cc52059c8b1ba572fac3a55a7d9153e533efe59b",
-    "artifact": "IIM-focus-evidence-cc52059c8b1ba572fac3a55a7d9153e533efe59b",
-    "candidate_sha256": "6a5ffa51ab80343a00e93c40c546c3e98292bbc4f57ab356ba5024927605dc2c",
-    "result": "passed; 35 steps; 33 evidence checks; 7 original captures visually reviewed; exact Storage selected-recipe reopen at both scales and native cursor-refusal/same-menu retry; do not repeat without a concrete new cause"
+    "scope": "world-visible",
+    "run": 46942175348,
+    "harness_commit": "5659f319461a200e78e247ee4df0a1f4f430932c",
+    "production_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
+    "artifact": "IIM-focus-evidence-5659f319461a200e78e247ee4df0a1f4f430932c",
+    "jar_artifact": "IIM-focus-tested-46942175348",
+    "candidate_sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15",
+    "result": "passed; 48 steps; 34 evidence checks; all 13 original captures visually reviewed; bounded item/recipe/Guide/Details and toolbar views, native input at both sizes, retained Alt+R recipe and Guide searches, exact Storage context and inventory preserved; do not repeat without a concrete new cause"
   },
   "reused_search": {
     "run": 46848337901,

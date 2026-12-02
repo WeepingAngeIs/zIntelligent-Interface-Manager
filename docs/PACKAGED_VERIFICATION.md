@@ -142,9 +142,7 @@ The single consolidated [IIM-focus-evidence-cc52059c8b1ba572fac3a55a7d9153e533ef
 
 The byte comparison found exactly the two declared IimClient classes changed among 66 production classes compared with `10b12be90d0bf`; all 46 nonclient classes still match the earlier green recipe candidate. Prior focus, complete-notice, search performance, nominal fill, Protein and Item Guide source evidence was preserved under its original candidates and runs. No headless suite ran in this continuation, so it has no headless screenshots; earlier headless logs/results and separate visual evidence retain their original scope. This completed check must not be repeated without a concrete new gap or regression cause. Full-pack performance, broader input combinations, Storage fill, CobbleDex and viewer replacement remain outside this result.
 
-## Limits retained in the report
-
-### World-visible menu, Guide and configuration audit
+## World-visible menu, Guide and configuration audit
 
 The completed `cc52059c8b1b` images correctly establish their earlier input/recovery results, but their separate recipe view fills almost the whole screen with opaque backing. The shared menu/Guide/Details surface therefore does not satisfy the new world-visibility requirement. Source audit found no standalone IIM configuration screen: appearance preferences are existing toolbar controls; remaining settings are client/server files and the vanilla key-binding screen.
 
@@ -160,7 +158,42 @@ The entire previous consolidated artifact is retained under `reused-recovery-cc5
 
 [Run 46940119351](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46940119351) built production `65ec65c120cff37ab159a57cb1269d93cd5403a9`, JAR SHA-256 `ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15`. The actual normal/compact item captures show live sky and floor around the card. However, native chat in the world-reference captures also exposes its history; that history overlapped the lower part of the originally chosen comparison region. The measured matches were 0.83323 and 0.66990, so both groups stopped at their first item image. Guide, toolbar, Details and retained-search checks did not complete and are not claimed as passing.
 
-The continuation pins those exact built JAR bytes and changes only the verification reference band to the fixed middle-left region from one third to three fifths of viewport height. This region stays above native chat history and includes sky and floor at both fixture sizes; inspection of the saved original frames found 100 percent pixel agreement there at the original eight-level tolerance. No framebuffer is modified, no captured pixels are selected by their match result, and the 85 percent gate is unchanged. This is evidence-analysis of the interrupted run, not a new in-game pass. The complete seven original capture files and original manifests/logs remain under `partial-visibility-46940119351/`; the earlier consolidated history is retained only once. Remaining UI interactions still require a successful hosted continuation and visual review.
+The continuation pins those exact built JAR bytes and changes only the verification reference band to the fixed middle-left region from one third to three fifths of viewport height. This region stays above native chat history and includes sky and floor at both fixture sizes; inspection of the saved original frames found 100 percent pixel agreement there at the original eight-level tolerance. No framebuffer is modified, no captured pixels are selected by their match result, and the 85 percent gate is unchanged. This is evidence-analysis of the interrupted run, not a new in-game pass. The complete seven original capture files and original manifests/logs remain under `partial-visibility-46940119351/`; the earlier consolidated history is retained only once. The remaining interactions were subsequently completed in the hosted result below.
+
+### Completed bounded-world visibility verification
+
+[Run 46942175348](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46942175348), verification commit `5659f319461a200e78e247ee4df0a1f4f430932c`, passed all **48 scenario steps and 34 evidence checks**, with no pending scenario or failure. It reused the exact production JAR from `65ec65c120cff37ab159a57cb1269d93cd5403a9`: `intelligent-interface-manager-1.21.1-0.1.0-test.65ec65c120cf.jar`, 170,712 bytes, SHA-256 `ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15`. The build and broader passing suites were skipped. Client/server runtime identity and the downloaded tested JAR matched the pinned bytes.
+
+This was the real rendered Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21 client with native X11/GLFW mouse and keyboard events on the standard free Ubuntu 24.04 GitHub runner, Xvfb and software OpenGL. The exact approved public Anya Storage Plus `0.3.0-beta.9-camera`, EMI `1.1.24+1.21.1+neoforge`, JEI `19.56.0.441`, Cobblemon `1.8.4+1.21.1` and existing support-library pins all matched their recorded hashes. No mock Storage screen or disabled overlay substituted for these dependencies.
+
+All thirteen original captures were visually reviewed. Ten show actual IIM surfaces; two are separately labeled native-chat world references, and one shows the actual native Storage return. The ten IIM images visibly retain the live sky and stone platform around the card, with readable local text backing. Every fixed world sample matched its original reference at 100 percent within the unchanged eight-level channel tolerance. The original pixels were not edited.
+
+| Fixture size | Actual GUI viewport | Centered IIM card | Viewport outside the IIM card |
+| --- | --- | --- | --- |
+| 1400 x 900, GUI scale 2 | 700 x 450 | 392 x 360 at (154, 45) | 55.2 percent |
+| 1000 x 750, GUI scale 3 | 334 x 250 | 252 x 230 at (41, 10) | 30.59 percent |
+
+The last column measures IIM card coverage; it is not a claim that no vanilla HUD or other overlay can occupy those margins. IIM adds no full-screen backing, dim pass or blur in the separate view.
+
+| Current original capture under `packaged/` | Verified scenario |
+| --- | --- |
+| `world-normal-items.png`, `world-compact-items.png` | Native item search with live world margins. |
+| `world-normal-recipes.png`, `world-compact-recipes.png` | Selected active oak-planks recipe, readable ingredients/output and honest **Manual transfer** on Storage. |
+| `world-normal-guide.png`, `world-compact-guide.png` | Actual filtered Totem/Evoker Guide source, including the retained compact `evoker` filter after Alt+R. |
+| `world-normal-preferences.png`, `world-compact-preferences.png` | Native clicks on the existing palette, side and separate-view controls; saved preferences and visible accent changes. |
+| `world-normal-details.png`, `world-compact-details.png` | Full status/controls; normal shows all 23 lines, compact native wheel/End reaches line 32 of 32. |
+| `world-00-normal-reference.png`, `world-00-compact-reference.png` | Original native-chat world comparison references only. |
+| `world-compact-native-return.png` | Physical header Collapse returns to the original Storage screen with `iron` query, unchanged inventory and EMI `diamond` query. |
+
+The native Get, Guide Back, Details, palette, side and separate-view hitboxes worked at both sizes. Physical clicks in visible world margins did not reach the hidden native menu. Resizing the open card preserved the same Storage screen, server menu/session, queries and inventory; only the expected resize reinitialized its layout. Alt+R retained the exact normal `minecraft:oak_planks` recipe query and compact Guide `evoker` filter without appending `r`, changing selection or leaving owned keys held. An independent server check confirmed item/component conservation. The native Storage view itself was not repositioned or modified.
+
+The configuration audit is complete for IIM's actual surfaces: its in-game appearance settings are the existing toolbar buttons on this bounded card. IIM does not register a separate configuration screen. Client/server configuration files and Minecraft's own Controls screen remain outside this menu rendering change.
+
+The named consolidated [IIM-focus-evidence-5659f319461a200e78e247ee4df0a1f4f430932c artifact](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46942175348/artifacts/15640039899) contains **95 original PNG files**: 13 current, seven from the interrupted reference check, and 75 from the prior consolidated batch. Their original JAR, commit, run and failure classifications are preserved. The evidence ZIP SHA-256 is `25aef5786f98ed74ae8673f4c5fb987f769225d741263e7736b63b48d20cacbb`. [IIM-focus-tested-46942175348](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46942175348/artifacts/15640229267) contains the exact tested JAR and verification manifest.
+
+The hosted comparison confirmed all 46 nonclient classes are identical to the previous green recipe candidate. Only `IimClient.class` and `IimClient$Session.class` differ among all 66 production classes compared with the latest verified Alt+R/recovery JAR. The complete mouse, key, character and release source block is byte-identical to that fix. Prior fill recovery, Protein, source-rule and performance results retain their original identities; they were not executed again or relabeled as new-candidate performance results. No headless suite ran, so there is no new headless screenshot. Earlier headless logs/results and separate visual evidence remain clearly scoped in the batch. This completed visibility check should not repeat without a concrete new gap or regression.
+
+## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.
 

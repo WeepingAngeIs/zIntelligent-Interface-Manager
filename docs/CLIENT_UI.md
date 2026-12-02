@@ -88,7 +88,9 @@ Recipe-display and Item Guide provider APIs are separate common/server APIs; the
 
 Pure geometry tests and hosted compilation cover the checks listed by the final Actions run. They do not establish full-pack screen compatibility, FPS, input alignment or live ingredient behavior.
 
-The remaining runtime matrix includes: actual Storage Plus views (storage/backpack/permissions), an unknown custom menu, vanilla recipe-book open/closed states, all GUI scales, fullscreen and repeated resize, item dragging/cursor cases, controller/focus navigation, EMI/JEI coexistence, reconnect and resource/datapack reload, and startup/rejoin/search measurements in the complete pack. No world or installed viewer was modified to write this implementation.
+The exact packaged `65ec65c120cf` candidate passed the focused world-visibility check in [run 46942175348](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46942175348): actual approved Storage Plus/EMI fixture, item/recipe/Guide/Details and appearance controls at normal and compact sizes, native input, retained Alt+R searches, open resize and native return. The complete scope and original captures are recorded in [PACKAGED_VERIFICATION.md](PACKAGED_VERIFICATION.md). Earlier fill, Protein, source-rule, focus and performance evidence retains its original candidate/run identity.
+
+This does not complete the broader runtime matrix: other Storage Plus views (backpack/permissions), arbitrary custom menus and overlay combinations, every GUI scale/fullscreen transition, controller navigation, all cursor/drag cases, reconnect/resource/datapack combinations, or startup/rejoin/search measurements in the complete pack. No installed viewer or existing player world was changed.
 
 ## API evidence used
 
