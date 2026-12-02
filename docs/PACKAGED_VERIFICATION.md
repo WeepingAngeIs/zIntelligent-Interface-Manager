@@ -116,6 +116,32 @@ The affected rendered regression first opens real Storage with its search focuse
 
 The collector preserves the failed run's four original frames under `partial-focus-46933639354/`. Prior focus, text, search, fill, source and Protein evidence retains its original JAR/run identity. All 46 nonclient classes must still match the earlier green recipe candidate. Comparing all production classes with the `10b12be90d0bf` JAR must show exactly `IimClient.class` and `IimClient$Session.class` changed. These checks explicitly distinguish historical results from the new seven-frame affected regression; they do not grant blanket keyboard parity or new performance coverage. The emitted run result determines whether this correction passes.
 
+### Completed toggle and cursor-recovery verification
+
+[Run 46934493853](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46934493853) passed all 35 rendered scenario steps and 33 evidence checks at production/verification commit `cc52059c8b1ba572fac3a55a7d9153e533efe59b`. The exact tested candidate is `intelligent-interface-manager-1.21.1-0.1.0-test.cc52059c8b1b.jar`, 170,495 bytes, SHA-256 `6a5ffa51ab80343a00e93c40c546c3e98292bbc4f57ab356ba5024927605dc2c`. Both real client and dedicated fixture server reported that exact packaged JAR, with no IIM production source output on the runtime classpath. The candidate is now pinned; recording the result does not require another test run.
+
+The free standard Ubuntu 24.04 runner used Minecraft 1.21.1, NeoForge 21.1.249 and Java 21, plus the already approved Anya Storage Plus `0.3.0-beta.9-camera`, EMI `1.1.24+1.21.1+neoforge`, JEI `19.56.0.441`, Cobblemon `1.8.4+1.21.1` and existing support-library pins. Every downloaded dependency matched its existing SHA-256 pin. This remains the approved public disposable fixture, not a claim about undisclosed private pack configuration.
+
+At both 1400 x 900 / GUI scale 2 and 1000 x 750 / scale 3, the selected oak-planks recipe and exact `minecraft:oak_planks` query survived Alt+R close/reopen. The original Storage menu/session, `iron` query, native inventory and EMI `diamond` query remained intact. Native EMI text changed visibly to `diamondx` after returning, then Backspace restored `diamond`; the completed input observations found no held toggle/owned keys. IIM used the separate-view fallback. The Storage recipe view correctly displayed **Manual transfer**, so no Storage recipe-fill support is inferred.
+
+The compact native crafting recovery then passed end to end. A real Fill-button click while holding the original sixteen logs produced the complete cursor-refusal message and preserved all items/components, with empty grid/output. A physical click returned the stack to its original slot. Reopening retained the selected recipe and rendered Fill control. Retrying moved one existing log into the native grid, left fifteen in inventory and exposed four untaken output planks; the independent server verified the same original menu and exact conservation. There were no fixture inventory writes after preparation or direct calls to production fill from the probe.
+
+All seven new original frames were visually reviewed:
+
+| Capture under `packaged/` | Actual scenario |
+| --- | --- |
+| `toggle-01-normal-selected-recipe.png` | Selected recipe retained after reopening over real Storage at normal scale. |
+| `toggle-02-compact-selected-recipe.png` | Same recipe/query retained after compact resize and reopening over focused EMI. |
+| `toggle-03-compact-native-return.png` | Actual Storage and native EMI after returning and exercising text/Backspace. |
+| `recovery-01-native-held-ingredient.png` | Sixteen original logs on the cursor above an empty native crafting grid. |
+| `recovery-02-server-cursor-refusal.png` | Complete real server refusal, selected recipe and actual Fill control. |
+| `recovery-03-successful-retry.png` | Complete server success feedback after physical recovery and retry. |
+| `recovery-04-native-filled-grid.png` | One grid log, fifteen inventory logs and four untaken output planks in the original native menu. |
+
+The single consolidated [IIM-focus-evidence-cc52059c8b1ba572fac3a55a7d9153e533efe59b artifact](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46934493853/artifacts/15636382115) contains 75 original PNG files: seven from this run and 68 retained earlier capture files, including the failed reopen reproduction. Original commit, JAR, run and failure classifications remain attached. Its ZIP SHA-256 is `9d65050bce7f41314a6b7cd550e6dfc02d3b9ac1c3a99fa972f4e98002d2c47b`. [IIM-focus-tested-46934493853](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46934493853/artifacts/15636367085) contains the tested JAR and verification manifest.
+
+The byte comparison found exactly the two declared IimClient classes changed among 66 production classes compared with `10b12be90d0bf`; all 46 nonclient classes still match the earlier green recipe candidate. Prior focus, complete-notice, search performance, nominal fill, Protein and Item Guide source evidence was preserved under its original candidates and runs. No headless suite ran in this continuation, so it has no headless screenshots; earlier headless logs/results and separate visual evidence retain their original scope. This completed check must not be repeated without a concrete new gap or regression cause. Full-pack performance, broader input combinations, Storage fill, CobbleDex and viewer replacement remain outside this result.
+
 ## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.
