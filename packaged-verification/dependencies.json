@@ -1,0 +1,639 @@
+{
+  "schema_version": 1,
+  "verified_utc_date": "2026-12-02",
+  "scope": "Synthetic free-hosted packaged-JAR compatibility fixture only; not the complete Cobblemon Unyielding pack.",
+  "minecraft": "1.21.1",
+  "neoforge": "21.1.249",
+  "full_pack_tested": false,
+  "installed_profile_byte_identity": "Not supplied. Storage version matches the observed profile; the public artifact bytes and source artifact were compared directly.",
+  "side_semantics": "side specifies placement in this isolated fixture, not a universal client/server requirement for every mod.",
+  "redistribution": "Third-party dependency JARs are downloaded only into disposable hosted runtime directories and excluded from the IIM playable JAR, source commits and delivered evidence archives.",
+  "reference_baseline": {
+    "repository": "WeepingAngeIs/zInventory-Flow",
+    "commit": "4c2311789c306a6e1a8dff50a1f53d99d3253681",
+    "run_url": "https://github.com/WeepingAngeIs/zInventory-Flow/actions/runs/46524399019",
+    "artifact_id": 15430185242,
+    "artifact_bytes": 3802640,
+    "artifact_sha256": "1a6291f62b07b09f3afc8981f439736e55892cd34e87719515681614e9e0f504",
+    "scope": "Previous independent optional-screen/overlay fixture evidence establishes provenance only. It is not an IIM runtime result."
+  },
+  "not_included": [
+    "Full Unyielding overrides and resource packs",
+    "Reliable EMI 4.7.12",
+    "External MezzConfig 0.6.3",
+    "Accessories Compatibility Layer",
+    "Other viewer addons and private runtime assets"
+  ],
+  "dependencies": [
+    {
+      "filename": "anya-storage-plus-0.3.0-beta.9-camera.jar",
+      "url": "https://www.cursemaven.com/curse/maven/anya-storage-1817048/9873999/anya-storage-1817048-9873999.jar",
+      "source_url": "https://www.curseforge.com/minecraft/mc-mods/anya-storage/files/9873999",
+      "project_id": 1817048,
+      "file_id": 9873999,
+      "sha256": "7c4efed5b7cc3f93db029ba235d153366848fb33a3cf6b018dd7343281562912",
+      "bytes": 9138204,
+      "side": "both",
+      "mods": [
+        {
+          "mod_id": "anyastorage",
+          "version": "0.3.0-beta.9-camera"
+        }
+      ],
+      "metadata_location": "META-INF/neoforge.mods.toml",
+      "mod_loader": "javafml",
+      "loader_version": "[4,)",
+      "jar_license": "All Rights Reserved",
+      "declared_dependencies": {
+        "anyastorage": [
+          {
+            "modId": "neoforge",
+            "type": "required",
+            "versionRange": "[21.1.249,21.2)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          },
+          {
+            "modId": "minecraft",
+            "type": "required",
+            "versionRange": "[1.21.1,1.21.2)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          }
+        ]
+      },
+      "embedded_dependencies": [],
+      "notes": [
+        "Only Minecraft and NeoForge are required by this JAR. Accessories and owo are independent fixture surfaces, not Storage dependencies.",
+        "The public CurseForge JAR exactly matches the source-authorized GitHub Actions artifact and Inventory Flow reference runtime JAR.",
+        "CurseForge project page labels the project MIT; this exact JAR and source metadata say All Rights Reserved. This fixture downloads the author-published binary for temporary runtime use and does not redistribute it."
+      ],
+      "source_provenance": {
+        "repository": "WeepingAngeIs/zSortange",
+        "commit": "5a8c11702aacf920d67b5e5e0720e229b06c42a3",
+        "run_url": "https://github.com/WeepingAngeIs/zSortange/actions/runs/46172436835",
+        "artifact_id": 15274681386,
+        "artifact_bytes": 9090881,
+        "artifact_sha256": "a1e33b6e23da6df9596c55e2e913882c05e6f79eb0ab80d879effdca8d4a3895",
+        "artifact_expires_at": "2026-12-12T17:51:08Z",
+        "public_curseforge_jar_matches_artifact": true
+      }
+    },
+    {
+      "filename": "emi-1.1.24+1.21.1+neoforge.jar",
+      "url": "https://www.cursemaven.com/curse/maven/emi-580555/8081408/emi-580555-8081408.jar",
+      "source_url": "https://www.curseforge.com/minecraft/mc-mods/emi/files/8081408",
+      "project_id": 580555,
+      "file_id": 8081408,
+      "sha256": "b68691f94f0727fc517cac2ab55bd6658d1179cc8cc715fe610b60c37469bc4c",
+      "bytes": 1111538,
+      "side": "client",
+      "mods": [
+        {
+          "mod_id": "emi",
+          "version": "1.1.24+1.21.1+neoforge"
+        }
+      ],
+      "metadata_location": "META-INF/neoforge.mods.toml",
+      "mod_loader": "javafml",
+      "loader_version": "[1,)",
+      "jar_license": "MIT",
+      "declared_dependencies": {
+        "emi": [
+          {
+            "modId": "neoforge",
+            "type": "REQUIRED",
+            "versionRange": "[20.4.72-beta,)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          }
+        ]
+      },
+      "embedded_dependencies": [],
+      "notes": [
+        "Client fixture placement; not a required production IIM dependency."
+      ]
+    },
+    {
+      "filename": "jei-1.21.1-neoforge-19.56.0.441.jar",
+      "url": "https://www.cursemaven.com/curse/maven/jei-238222/8895652/jei-238222-8895652.jar",
+      "source_url": "https://www.curseforge.com/minecraft/mc-mods/jei/files/8895652",
+      "project_id": 238222,
+      "file_id": 8895652,
+      "sha256": "f8f2d378f6291bb003e7aeb0675917227df5a428aa0842453ec3235d82ad735b",
+      "bytes": 2156268,
+      "side": "client",
+      "mods": [
+        {
+          "mod_id": "jei",
+          "version": "19.56.0.441"
+        }
+      ],
+      "metadata_location": "META-INF/neoforge.mods.toml",
+      "mod_loader": "javafml",
+      "loader_version": "[4,)",
+      "jar_license": "The MIT License (MIT)",
+      "declared_dependencies": {
+        "jei": [
+          {
+            "modId": "mezz_config",
+            "type": "required",
+            "versionRange": "[0.5.6,1.0.0)",
+            "ordering": "AFTER",
+            "side": "BOTH"
+          },
+          {
+            "modId": "neoforge",
+            "type": "required",
+            "versionRange": "[21.1.238,)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          },
+          {
+            "modId": "minecraft",
+            "type": "required",
+            "versionRange": "[1.21, 1.21.1)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          }
+        ]
+      },
+      "embedded_dependencies": [
+        {
+          "identifier": {
+            "group": "net.mezzdev.config",
+            "artifact": "mezz_config-1.21.1-neoforge"
+          },
+          "version": {
+            "range": "[0.5.6,1.0.0)",
+            "artifactVersion": "0.5.6"
+          },
+          "path": "META-INF/jarjar/mezz_config-1.21.1-neoforge-0.5.6.jar",
+          "isObfuscated": false,
+          "sha256": "d58098a5a994869c986dff486dbec9e0fd69f8fb6d277578b5c176f4f34965e7",
+          "size_bytes": 324537
+        }
+      ],
+      "notes": [
+        "MezzConfig 0.5.6 is embedded and satisfies the declared mezz_config requirement; do not separately download it for this fixture.",
+        "The exact published JAR declares Minecraft range [1.21, 1.21.1); that literal metadata is retained here. The official file targets 1.21.1, and the exact bytes were loaded in the referenced NeoForge 21.1.249 runtime. This fixture must establish its own successful load without modifying third-party metadata.",
+        "With EMI present, JEI ingredient-overlay access may resolve to EMI JEMI; this is not a native-JEI-only acceptance test."
+      ]
+    },
+    {
+      "filename": "accessories-neoforge-1.1.0-beta.53+1.21.1.jar",
+      "url": "https://www.cursemaven.com/curse/maven/accessories-938917/7583320/accessories-938917-7583320.jar",
+      "source_url": "https://www.curseforge.com/minecraft/mc-mods/accessories/files/7583320",
+      "project_id": 938917,
+      "file_id": 7583320,
+      "sha256": "10017a3da78ea63e9ece27a1ca32f8cf490362f348778cf8cb759e7282f3beb0",
+      "bytes": 1078697,
+      "side": "both",
+      "mods": [
+        {
+          "mod_id": "accessories",
+          "version": "1.1.0-beta.53+1.21.1"
+        }
+      ],
+      "metadata_location": "META-INF/neoforge.mods.toml",
+      "mod_loader": "javafml",
+      "loader_version": "[1,)",
+      "jar_license": "MIT",
+      "declared_dependencies": {
+        "accessories": [
+          {
+            "modId": "neoforge",
+            "type": "required",
+            "versionRange": "[21,)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          },
+          {
+            "modId": "minecraft",
+            "type": "required",
+            "versionRange": "[1.21,)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          },
+          {
+            "modId": "owo",
+            "type": "required",
+            "versionRange": "[0.12.15.0+1.21,)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          },
+          {
+            "modId": "accessories_compat_layer",
+            "type": "incompatible",
+            "versionRange": "(,0.1.9]",
+            "ordering": "NONE",
+            "side": "BOTH"
+          }
+        ]
+      },
+      "embedded_dependencies": [],
+      "notes": [
+        "Included to reproduce the observed public optional-screen baseline; requires the pinned owo library. No Accessories Compatibility Layer is included."
+      ]
+    },
+    {
+      "filename": "owo-lib-neoforge-0.12.15.5-beta.1+1.21.jar",
+      "url": "https://www.cursemaven.com/curse/maven/owo-lib-532610/6785734/owo-lib-532610-6785734.jar",
+      "source_url": "https://www.curseforge.com/minecraft/mc-mods/owo-lib/files/6785734",
+      "project_id": 532610,
+      "file_id": 6785734,
+      "sha256": "de6ed336bd80154b7241a7b3276694befc1c94550add8bcdfe7f82e5172fd13d",
+      "bytes": 1221583,
+      "side": "both",
+      "mods": [
+        {
+          "mod_id": "owo",
+          "version": "0.12.15.5-beta.1+1.21"
+        }
+      ],
+      "metadata_location": "META-INF/neoforge.mods.toml",
+      "mod_loader": "javafml",
+      "loader_version": "[1,)",
+      "jar_license": "MIT",
+      "declared_dependencies": {
+        "owo": [
+          {
+            "modId": "neoforge",
+            "required": true,
+            "versionRange": "[21,)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          },
+          {
+            "modId": "minecraft",
+            "required": true,
+            "versionRange": "[1.21,)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          }
+        ]
+      },
+      "embedded_dependencies": [
+        {
+          "identifier": {
+            "group": "io.wispforest",
+            "artifact": "endec"
+          },
+          "version": {
+            "range": "[0.1.8.1,)",
+            "artifactVersion": "0.1.8.1"
+          },
+          "path": "META-INF/jars/endec-0.1.8.1.jar",
+          "sha256": "c3142729057c51f0afbafd783f5b5f998aceeda5d5b893ef361f57870fda4a9d",
+          "size_bytes": 150821
+        },
+        {
+          "identifier": {
+            "group": "org.sinytra.forgified-fabric-api",
+            "artifact": "fabric-api-base"
+          },
+          "version": {
+            "range": "[0.4.42+d1308dedd1,)",
+            "artifactVersion": "0.4.42+d1308dedd1"
+          },
+          "path": "META-INF/jars/fabric-api-base-0.4.42+d1308dedd1.jar",
+          "sha256": "9ce8be10b2385fcc856f7b63bec13c7b098fe668f20256f1f65d5564b196ab22",
+          "size_bytes": 36544
+        },
+        {
+          "identifier": {
+            "group": "io.wispforest.endec",
+            "artifact": "gson"
+          },
+          "version": {
+            "range": "[0.1.5.1,)",
+            "artifactVersion": "0.1.5.1"
+          },
+          "path": "META-INF/jars/gson-0.1.5.1.jar",
+          "sha256": "4ab7baca096d4a68c90ad67c5acb2f73d3f041f4b97d492fc6b1862874e04f18",
+          "size_bytes": 21464
+        },
+        {
+          "identifier": {
+            "group": "io.wispforest.endec",
+            "artifact": "jankson"
+          },
+          "version": {
+            "range": "[0.1.5.1,)",
+            "artifactVersion": "0.1.5.1"
+          },
+          "path": "META-INF/jars/jankson-0.1.5.1.jar",
+          "sha256": "1a23afed2aecbe4bfa52524ce445b1c4c1f6eeecca93a551da40939b6d194eb4",
+          "size_bytes": 21933
+        },
+        {
+          "identifier": {
+            "group": "blue.endless",
+            "artifact": "jankson"
+          },
+          "version": {
+            "range": "[1.2.2,)",
+            "artifactVersion": "1.2.2"
+          },
+          "path": "META-INF/jars/jankson-1.2.2.jar",
+          "sha256": "acf861c82f8fad7dede6a782a3e50297f8834c18de611381c408fcc247e84d7a",
+          "size_bytes": 76934
+        },
+        {
+          "identifier": {
+            "group": "io.wispforest.endec",
+            "artifact": "netty"
+          },
+          "version": {
+            "range": "[0.1.4.1,)",
+            "artifactVersion": "0.1.4.1"
+          },
+          "path": "META-INF/jars/netty-0.1.4.1.jar",
+          "sha256": "eca7b6cb235dafeddac4a0c129f62ea8de5f638a8c014b3d7fdef44d48b14873",
+          "size_bytes": 10528
+        }
+      ],
+      "notes": [
+        "Its endec, gson/jankson/netty serializer and fabric-api-base dependencies are already embedded; no separate Fabric API distribution is added."
+      ]
+    },
+    {
+      "filename": "Cobblemon-neoforge-1.8.4+1.21.1.jar",
+      "url": "https://www.cursemaven.com/curse/maven/cobblemon-687131/9341850/cobblemon-687131-9341850.jar",
+      "source_url": "https://www.curseforge.com/minecraft/mc-mods/cobblemon/files/9341850",
+      "project_id": 687131,
+      "file_id": 9341850,
+      "sha256": "89306baca7b4332fc4dcc448507b45ca0133254c70f77990a63c500ed9a7b863",
+      "bytes": 141635727,
+      "side": "both",
+      "mods": [
+        {
+          "mod_id": "cobblemon",
+          "version": "1.8.4+1.21.1"
+        }
+      ],
+      "metadata_location": "META-INF/neoforge.mods.toml",
+      "mod_loader": "kotlinforforge",
+      "loader_version": "[5.10,)",
+      "jar_license": "MPL2.0",
+      "declared_dependencies": {
+        "cobblemon": [
+          {
+            "modId": "minecraft",
+            "mandatory": true,
+            "versionRange": "[1.21.1]"
+          },
+          {
+            "modId": "neoforge",
+            "mandatory": true,
+            "versionRange": "[21,)"
+          }
+        ]
+      },
+      "embedded_dependencies": [
+        {
+          "identifier": {
+            "group": "org.mongodb",
+            "artifact": "mongodb-driver-core"
+          },
+          "version": {
+            "range": "[4.10.2,)",
+            "artifactVersion": "4.10.2"
+          },
+          "path": "META-INF/jars/mongodb-driver-core-4.10.2.jar",
+          "sha256": "ff60bbce37b26575e8dd152b4df8fe897b2f70bcfb2867cd7417a3c536fce644",
+          "size_bytes": 1612635
+        },
+        {
+          "identifier": {
+            "group": "org.mongodb",
+            "artifact": "mongodb-driver-sync"
+          },
+          "version": {
+            "range": "[4.10.2,)",
+            "artifactVersion": "4.10.2"
+          },
+          "path": "META-INF/jars/mongodb-driver-sync-4.10.2.jar",
+          "sha256": "13c3b0094f002def15aa59926fba106be38c37b15f4e5b701f62cd8d35278f8b",
+          "size_bytes": 147674
+        }
+      ],
+      "notes": [
+        "The KotlinForForge language loader requirement is declared by modLoader=kotlinforforge and loaderVersion=[5.10,); the pinned 5.12.0 bundle supplies it.",
+        "Exact file and SHA-256 match the previously audited Unyielding 1.0.15 manifest reference."
+      ]
+    },
+    {
+      "filename": "kotlinforforge-5.12.0-all.jar",
+      "url": "https://www.cursemaven.com/curse/maven/kotlin-for-forge-351264/8335665/kotlin-for-forge-351264-8335665.jar",
+      "source_url": "https://www.curseforge.com/minecraft/mc-mods/kotlin-for-forge/files/8335665",
+      "project_id": 351264,
+      "file_id": 8335665,
+      "sha256": "095aed94f21b4e55895b21ea957750ae3ab829fbcfc6d3c66a3489f5f1128d46",
+      "bytes": 7279276,
+      "side": "both",
+      "mods": [
+        {
+          "mod_id": "kotlinforforge",
+          "version": "5.12.0"
+        }
+      ],
+      "metadata_location": "META-INF/jarjar/thedarkcolour.kffmod-5.12.0.jar!/META-INF/neoforge.mods.toml",
+      "mod_loader": "kotlinforforge",
+      "loader_version": "[5,)",
+      "jar_license": "LGPL",
+      "declared_dependencies": {
+        "kotlinforforge": [
+          {
+            "modId": "minecraft",
+            "mandatory": true,
+            "type": "required",
+            "versionRange": "[1.20.6,1.21.9)",
+            "ordering": "NONE",
+            "side": "BOTH"
+          }
+        ]
+      },
+      "embedded_dependencies": [
+        {
+          "identifier": {
+            "group": "org.jetbrains.kotlin",
+            "artifact": "kotlin-reflect"
+          },
+          "version": {
+            "range": "[2.4.0,)",
+            "artifactVersion": "2.4.0"
+          },
+          "path": "META-INF/jarjar/kotlin-reflect-2.4.0.jar",
+          "isObfuscated": false,
+          "sha256": "f0d8e8908624eb4478bb131e9f887366680d2e239741195e548fa5c906963b90",
+          "size_bytes": 3750099
+        },
+        {
+          "identifier": {
+            "group": "org.jetbrains.kotlin",
+            "artifact": "kotlin-stdlib"
+          },
+          "version": {
+            "range": "[2.4.0,)",
+            "artifactVersion": "2.4.0"
+          },
+          "path": "META-INF/jarjar/kotlin-stdlib-2.4.0.jar",
+          "isObfuscated": false,
+          "sha256": "ccb14ff83fabcb11458b798dbc9824748ccdffeec79c9aba789e6ed1cda86b1c",
+          "size_bytes": 1841929
+        },
+        {
+          "identifier": {
+            "group": "org.jetbrains.kotlin",
+            "artifact": "kotlin-stdlib-jdk7"
+          },
+          "version": {
+            "range": "[2.4.0,)",
+            "artifactVersion": "2.4.0"
+          },
+          "path": "META-INF/jarjar/kotlin-stdlib-jdk7-2.4.0.jar",
+          "isObfuscated": false,
+          "sha256": "5072265564b6b0296f9c7b21fee65edee760c5697436f5ae7427033fa58fc034",
+          "size_bytes": 946
+        },
+        {
+          "identifier": {
+            "group": "org.jetbrains.kotlin",
+            "artifact": "kotlin-stdlib-jdk8"
+          },
+          "version": {
+            "range": "[2.4.0,)",
+            "artifactVersion": "2.4.0"
+          },
+          "path": "META-INF/jarjar/kotlin-stdlib-jdk8-2.4.0.jar",
+          "isObfuscated": false,
+          "sha256": "d96b4e297136b8a4b2b88c1adcdc64d92e90d52a417e4315cdcf964adede8aa2",
+          "size_bytes": 952
+        },
+        {
+          "identifier": {
+            "group": "org.jetbrains.kotlinx",
+            "artifact": "kotlinx-coroutines-core-jvm"
+          },
+          "version": {
+            "range": "[1.11.0,)",
+            "artifactVersion": "1.11.0"
+          },
+          "path": "META-INF/jarjar/kotlinx-coroutines-core-jvm-1.11.0.jar",
+          "isObfuscated": false,
+          "sha256": "d1d75aa01dffbb4d1c520e67e4c4e7f5f6174718e7cb4632412503f2f0e604fa",
+          "size_bytes": 1577052
+        },
+        {
+          "identifier": {
+            "group": "org.jetbrains.kotlinx",
+            "artifact": "kotlinx-coroutines-jdk8"
+          },
+          "version": {
+            "range": "[1.11.0,)",
+            "artifactVersion": "1.11.0"
+          },
+          "path": "META-INF/jarjar/kotlinx-coroutines-jdk8-1.11.0.jar",
+          "isObfuscated": false,
+          "sha256": "1238f179da55360725ec49b887225317f31ae89bd29b652cbe139ff59f5d45cb",
+          "size_bytes": 1018
+        },
+        {
+          "identifier": {
+            "group": "thedarkcolour",
+            "artifact": "kfflang"
+          },
+          "version": {
+            "range": "[5.12.0,)",
+            "artifactVersion": "5.12.0"
+          },
+          "path": "META-INF/jarjar/thedarkcolour.kfflang-5.12.0.jar",
+          "isObfuscated": false,
+          "sha256": "09bf10cdf09b62286482817a06c075dfca2292f8019a1bb2f999b4d3bbdf3f13",
+          "size_bytes": 46162
+        },
+        {
+          "identifier": {
+            "group": "thedarkcolour",
+            "artifact": "kfflib"
+          },
+          "version": {
+            "range": "[5.12.0,)",
+            "artifactVersion": "5.12.0"
+          },
+          "path": "META-INF/jarjar/thedarkcolour.kfflib-5.12.0.jar",
+          "isObfuscated": false,
+          "sha256": "164ff96d4b9fc1c0b61eff77c39a51a01dedfd6aa427ffd6e11da43c4cd5816d",
+          "size_bytes": 80715
+        },
+        {
+          "identifier": {
+            "group": "thedarkcolour",
+            "artifact": "kffmod"
+          },
+          "version": {
+            "range": "[5.12.0,)",
+            "artifactVersion": "5.12.0"
+          },
+          "path": "META-INF/jarjar/thedarkcolour.kffmod-5.12.0.jar",
+          "isObfuscated": false,
+          "sha256": "fffaadd2379bd43c2fc3263481b0a2abf1942d1efa053fa8946da78843de1c29",
+          "size_bytes": 71724,
+          "mods": [
+            {
+              "modId": "kotlinforforge",
+              "version": "5.12.0",
+              "displayName": "Kotlin For Forge"
+            }
+          ],
+          "dependencies": {
+            "kotlinforforge": [
+              {
+                "modId": "minecraft",
+                "mandatory": true,
+                "type": "required",
+                "versionRange": "[1.20.6,1.21.9)",
+                "ordering": "NONE",
+                "side": "BOTH"
+              }
+            ]
+          }
+        },
+        {
+          "identifier": {
+            "group": "",
+            "artifact": "kotlinx.serialization.core"
+          },
+          "version": {
+            "range": "[cce19040b3217192d383e28af7ffcb58]",
+            "artifactVersion": "cce19040b3217192d383e28af7ffcb58"
+          },
+          "path": "META-INF/jarjar/kotlinx-serialization-core-jvm-1.11.0.jar",
+          "isObfuscated": false,
+          "sha256": "f4a801c647d4351327cd9e1ac4113e2be9ea37a64ab0abae269c25a52e28f35d",
+          "size_bytes": 404509
+        },
+        {
+          "identifier": {
+            "group": "",
+            "artifact": "kotlinx.serialization.json"
+          },
+          "version": {
+            "range": "[22c7504f2965bec48288d5efa4886c52]",
+            "artifactVersion": "22c7504f2965bec48288d5efa4886c52"
+          },
+          "path": "META-INF/jarjar/kotlinx-serialization-json-jvm-1.11.0.jar",
+          "isObfuscated": false,
+          "sha256": "563a25b4eb5c9128ae9c2479f3d1a5c44dcd176112b91cf03682e906eba5c935",
+          "size_bytes": 294166
+        }
+      ],
+      "outer_jar_type": "FMLModType: LIBRARY",
+      "notes": [
+        "No root mods TOML exists. KotlinForForge 5.12.0 mod metadata resides in embedded kffmod, while embedded kfflang provides the language loader.",
+        "All listed Kotlin runtime, coroutine and serialization libraries are inside this exact outer JAR; do not fetch or package duplicates."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+group = 'dev.anya.iim.verification'
+version = '1.0.0'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+repositories { mavenCentral() }
+
+// This is an independent test project. It never compiles or loads IIM's main
+// source output. The previously emitted, hash-checked IIM JAR is compile-only
+// here and is loaded by NeoForge from each disposable runtime's mods directory.
+def candidate = file('inputs/candidate/intelligent-interface-manager-1.21.1-0.1.0-test.235d24915758.jar')
+dependencies { compileOnly files(candidate) }
+
+neoForge {
+    version = '21.1.249'
+    validateAccessTransformers = true
+    // Identical compile-time access to the declarations already in the candidate.
+    accessTransformers.from '../src/main/resources/META-INF/accesstransformer.cfg'
+    mods {
+        iim_packaged_test { sourceSet sourceSets.main }
+    }
+    runs {
+        packagedServer {
+            type = 'server'
+            loadedMods = [mods.iim_packaged_test]
+            gameDirectory = project.file('run-server')
+            programArgument '--nogui'
+            jvmArgument '-Xmx2G'
+        }
+        packagedClient {
+            type = 'client'
+            loadedMods = [mods.iim_packaged_test]
+            gameDirectory = project.file('run-client')
+            programArguments = ['--username', 'IIMPackagedDemo', '--width', '1400', '--height', '900',
+                                '--quickPlayMultiplayer', '127.0.0.1:25565']
+            jvmArgument '-Xmx4G'
+        }
+        configureEach {
+            systemProperty 'iim.packagedTest', 'true'
+            systemProperty 'iim.packaged.profile', 'storage-emi-jei-cobblemon'
+            systemProperty 'iim.packaged.expectedSha256', '7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d'
+            systemProperty 'iim.packaged.output', project.file('../build/evidence/packaged').absolutePath
+            systemProperty 'iim.test.commit', providers.gradleProperty('testCommit').getOrElse('unspecified')
+            systemProperty 'iim.test.productionCommit', '235d24915758adada01078f52fe79302629463ba'
+            systemProperty 'iim.test.run', providers.gradleProperty('testRun').getOrElse('unspecified')
+            systemProperty 'iim.test.jarName', candidate.name
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.withType(Jar).configureEach {
+    archiveBaseName = 'iim-test-only-packaged-probe'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

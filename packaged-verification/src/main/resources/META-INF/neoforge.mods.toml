@@ -1,0 +1,44 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="iim_packaged_test"
+version="1.0.0"
+displayName="IIM Packaged Artifact Verification"
+description='''Disposable hosted verification of an existing IIM JAR and the actual referenced mods. Not a production mod.'''
+
+[[dependencies.iim_packaged_test]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.249,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.iim_packaged_test]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.iim_packaged_test]]
+modId="iim"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.iim_packaged_test]]
+modId="anyastorage"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.iim_packaged_test]]
+modId="cobblemon"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

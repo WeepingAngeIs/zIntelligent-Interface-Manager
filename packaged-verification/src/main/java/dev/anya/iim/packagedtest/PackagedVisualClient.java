@@ -1,0 +1,780 @@
+package dev.anya.iim.packagedtest;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.mojang.blaze3d.platform.NativeImage;
+import dev.anya.iim.Iim;
+import dev.anya.iim.client.ClientCatalog;
+import dev.anya.iim.client.ClientGuide;
+import dev.anya.iim.client.IimClient;
+import dev.anya.iim.client.ItemIndex;
+import dev.anya.iim.core.LayoutPlanner;
+import dev.anya.iim.core.LayoutPlanner.Rect;
+import dev.anya.iim.recipe.DisplayRecipe;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HexFormat;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.BrewingStandScreen;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.inventory.BrewingStandMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.settings.KeyModifier;
+import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * Hosted-only, packaged-JAR verification. Every navigation/key/button/slot action
+ * is sent through X11/GLFW as real OS input. Reflection only observes state or
+ * calls the audited public Storage/EMI geometry and search accessors. It never
+ * replaces a screen, writes production state, or creates screenshot pixels.
+ */
+@Mod(value = PackagedFixtures.ID, dist = Dist.CLIENT)
+public final class PackagedVisualClient {
+    private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final String STORAGE_SCREEN = "dev.anya.storage.Client$Screen";
+    private static final String PROTEIN_RECIPE = "cobblemon:brewing_stand/protein_in_brewing_stand";
+    private static final int EXPECTED_CAPTURES = 13;
+    private final Minecraft mc = Minecraft.getInstance();
+    private final Path output = Path.of(System.getProperty("iim.packaged.output", "build/evidence/packaged")).toAbsolutePath();
+    private final long launched = System.nanoTime();
+    private final List<Step> steps = new ArrayList<>();
+    private final List<Map<String, Object>> results = new ArrayList<>();
+    private final List<Map<String, Object>> captures = new ArrayList<>();
+    private final List<Map<String, Object>> failures = new ArrayList<>();
+    private final List<Map<String, Object>> serverEvents = new ArrayList<>();
+    private final List<Map<String, Object>> inputs = new ArrayList<>();
+    private final Map<String, Object> runtime = new LinkedHashMap<>();
+    private final Map<Screen, Integer> initializations = new IdentityHashMap<>();
+    private final Map<String, Integer> successfulServerStages = new LinkedHashMap<>();
+    private final Deque<List<String>> inputQueue = new ArrayDeque<>();
+    private PackagedFixtures.Status serverStatus;
+    private Process inputProcess;
+    private long inputStarted, stepStarted, quietStarted;
+    private int stepIndex, stableTicks, renderFrames, openingEvents, serverSequence, awaitedSequence, handledServerSequence;
+    private int initialLogs, priorScroll;
+    private boolean runtimeVerified, stepRunning, capturePending, captureDone, finished, failureCapturePending, fatalFailure;
+    private String status = "running", failureCaptureName = "";
+    private String awaitedStage = "";
+    private StorageContext retained;
+
+    private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
+    private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
+                                  boolean drawer, int initCount, int openingCount, String inventory) {}
+
+    public PackagedVisualClient(IEventBus ignored) {
+        require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
+                "The packaged client probe is restricted to its explicit free hosted fixture");
+        try { Files.createDirectories(output); } catch (Exception error) { throw new IllegalStateException(error); }
+        PackagedFixtures.setStatusReceiver(value -> {
+            serverStatus = value; serverSequence++;
+            if (!value.failed()) successfulServerStages.put(value.stage(), serverSequence);
+            serverEvents.add(Map.of("received_at_utc", Instant.now().toString(), "status", value));
+        });
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::tick);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::frame);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
+                initializations.merge(event.getScreen(), 1, Integer::sum));
+        scenarios();
+        manifest();
+    }
+
+    private void scenarios() {
+        step("bootstrap", "Prepare the actual temporary fixture", () -> {
+            resize(1400, 900, 2); command("prepare");
+        }, () -> serverAt("prepared") && inventoryCount("minecraft:oak_log") == 16
+                && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+                "Actual Storage/Cobblemon blocks and registered items in a fresh loopback-only fixture world.", 120_000);
+        step("bootstrap", "Allow initial notifications to expire", () -> quietStarted = System.nanoTime(),
+                () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null,
+                "Twenty seconds of ordinary rendering; notifications and original images are not altered.");
+
+        step("storage-normal", "Open the real Storage cube", () -> command("storage"), this::storageReady, null,
+                "Normal registered block-use path opens dev.anya.storage.Client$Screen; no substitute screen.");
+        step("storage-normal", "Use the real EMI search field", () -> edit(emiSearchBounds(), "diamond"),
+                () -> emiSearchText().equals("diamond"), null,
+                "Physical mouse/key input reaches EMI's installed search widget without disabling JEI or EMI.");
+        step("storage-normal", "Use the real Storage search field", () -> edit(storageBounds("chestSearchBounds"), "iron"),
+                () -> storageQuery().equals("iron") && storageSettled() && storageNumber("resultCount") == 1, null,
+                "Native transformed search coordinates, debounce and server acknowledgement.");
+        step("storage-normal", "Open Storage settings at normal scale", () -> click(storageBounds("chestDrawerBounds")),
+                () -> storageBoolean("chestDrawerOpen") && emiSearchText().equals("diamond"),
+                "01-storage-normal-with-emi", "Actual Storage controls and actual EMI overlay, GUI scale two; JEI remains installed.");
+        step("storage-normal", "Open IIM with its production Alt+R binding", () -> {
+            retainStorage(); altR();
+        }, () -> expanded() && separate() && storageContextIntact(), null,
+                "The real Alt modifier is held through GLFW; no temporary key rebinding.");
+        step("storage-normal", "Search the actual Protein item", () -> searchIim("cobblemon:protein"),
+                () -> match("cobblemon:protein") >= 0 && storageContextIntact(), null,
+                "Read the packaged viewer's indexed registry item through its real search control.");
+        step("storage-normal", "Select Protein in IIM", () -> select("cobblemon:protein"),
+                () -> selected("cobblemon:protein") && recipeIndex(PROTEIN_RECIPE) >= 0, null,
+                "The recipe card must come from the active server's actual Cobblemon brewing recipe.");
+        step("storage-normal", "Display the exact vitamin recipe", () -> chooseRecipe(PROTEIN_RECIPE),
+                () -> currentRecipeIs(PROTEIN_RECIPE) && proteinRecipeCorrect() && storageContextIntact(),
+                "02-storage-iim-protein-recipe", "PP Up plus Kelpsy Berry yields Protein; manual transfer is explicit. Same Storage screen/menu/query/drawer remain alive.");
+        step("storage-normal", "Return without replacing Storage", this::altR,
+                () -> !expanded() && storageContextIntact(), null,
+                "Screen identity, menu ID/session, query, scroll, drawer, initialization count and inventory are retained.");
+        step("storage-normal", "Check returned native drawer hitbox", () -> click(storageBounds("chestDrawerBounds")),
+                () -> !storageBoolean("chestDrawerOpen"), null,
+                "A real click closes the existing Storage drawer after leaving IIM.");
+        step("storage-normal", "Reopen the native drawer", () -> click(storageBounds("chestDrawerBounds")),
+                () -> storageBoolean("chestDrawerOpen"), null, "The same native control remains interactive.");
+        step("storage-normal", "Check returned EMI search hitbox", () -> edit(emiSearchBounds(), "iron"),
+                () -> emiSearchText().equals("iron") && storageQuery().equals("iron")
+                        && mc.screen == retained.screen(), "03-storage-return-and-emi-input",
+                "EMI receives real input after IIM closes; the Storage query remains unchanged and no overlay was disabled.");
+        step("storage-normal", "Verify unchanged Storage contents on the server", () -> command("verify_storage"),
+                () -> replyAfterCommand() && serverStatus.storage(), null, "Actual cube and player counts/cursor are checked on the server.");
+
+        step("storage-compact", "Open a fresh real Storage view for compact checks", () -> command("storage"),
+                this::storageReady, null, "Independent compact scenario using the actual Storage cube.");
+        step("storage-compact", "Set the compact viewport and actual GUI scale", () -> resize(1000, 750, 3),
+                () -> mc.getWindow().getGuiScale() == 3 && storageReady() && storageSettled(), null,
+                "Storage performs its own native layout; IIM does not translate its custom grid.");
+        step("storage-compact", "Clear native Storage search before scrolling", () -> edit(storageBounds("chestSearchBounds"), ""),
+                () -> storageQuery().isEmpty() && storageSettled() && storageNumber("resultCount") == 216, null,
+                "Use the real search field so a persisted query cannot turn the scroll check into a filtered one-row view.");
+        step("storage-compact", "Scroll through the native cube controls", () -> {
+            priorScroll = storageNumber("firstSlot"); click(storageBounds("chestControlBounds", 46));
+        }, () -> storageSettled() && storageNumber("firstSlot") > priorScroll,
+                "04-storage-compact-native", "Native scroll control at compact GUI dimensions advances the actual server-backed cube viewport.");
+        step("storage-compact", "Open compact IIM without losing scroll", () -> { retainStorage(); altR(); },
+                () -> expanded() && separate() && storageContextIntact(), null,
+                "With installed viewers the dedicated view is the expected safe fallback, not automatic docking.");
+        step("storage-compact", "Search in the compact dedicated view", () -> searchIim("minecraft:iron_ingot"),
+                () -> match("minecraft:iron_ingot") >= 0 && storageContextIntact(),
+                "05-storage-compact-iim", "Actual packaged IIM at GUI scale three with the original Storage scroll context retained.");
+        step("storage-compact", "Return to compact Storage", this::altR,
+                () -> !expanded() && storageContextIntact(), null, "Exact parent/menu and scroll position survive the dedicated view.");
+        step("storage-compact", "Use the returned compact scroll hitbox", () -> {
+            priorScroll = storageNumber("firstSlot"); click(storageBounds("chestControlBounds", 45));
+        }, () -> storageSettled() && storageNumber("firstSlot") < priorScroll, null,
+                "A real click at the current compact control bounds scrolls the server viewport upward.");
+        step("storage-compact", "Use the returned compact settings hitbox", () -> click(storageBounds("chestDrawerBounds")),
+                () -> storageBoolean("chestDrawerOpen"), "06-storage-compact-return-controls",
+                "Actual compact Storage controls remain aligned and interactive after the IIM view.");
+        step("storage-compact", "Verify compact Storage inventory conservation", () -> command("verify_storage"),
+                () -> replyAfterCommand() && serverStatus.storage(), null, "The real cube and player inventory remain unchanged.");
+
+        step("native-fill", "Open a real crafting table", () -> { resize(1400, 900, 2); command("craft"); },
+                () -> mc.screen instanceof CraftingScreen && session() != null && !expanded(), null,
+                "Native server crafting menu, with actual EMI/JEI still loaded.");
+        step("native-fill", "Open IIM above the real crafting menu", this::altR,
+                () -> expanded() && separate(), null, "Production Alt+R entry with viewer coexistence policy intact.");
+        step("native-fill", "Search oak planks through the UI", () -> searchIim("minecraft:oak_planks"),
+                () -> match("minecraft:oak_planks") >= 0, null, "Real input events drive search.");
+        step("native-fill", "Select the craftable result", () -> select("minecraft:oak_planks"),
+                () -> selected("minecraft:oak_planks") && recipeIndex("minecraft:oak_planks") >= 0, null, "Actual active recipe.");
+        step("native-fill", "Choose the exact native oak-planks recipe", () -> chooseRecipe("minecraft:oak_planks"),
+                () -> currentRecipeIs("minecraft:oak_planks"), null, "Exact recipe identity is observed before fill.");
+        step("native-fill", "Click the packaged IIM Fill recipe button", () -> {
+            initialLogs = inventoryCount("minecraft:oak_log");
+            Rect area = bounds(); click(area.x() + area.width() / 2.0, area.bottom() - 54);
+        }, () -> stackId(mc.player.containerMenu.getSlot(0).getItem()).equals("minecraft:oak_planks")
+                && mc.player.containerMenu.getSlot(0).getItem().getCount() == 4
+                && inventoryCount("minecraft:oak_log") == initialLogs - 1 && gridCount("minecraft:oak_log") == 1
+                && inventoryCount("minecraft:oak_planks") == 64, "07-native-fill-through-iim",
+                "Real button request and native server validation move one existing log; four normal output planks remain untaken.");
+        step("native-fill", "Reveal the real filled crafting grid", this::altR,
+                () -> !expanded() && mc.screen instanceof CraftingScreen && slotIs(0, "minecraft:oak_planks", 4)
+                        && gridCount("minecraft:oak_log") == 1 && inventoryCount("minecraft:oak_planks") == 64,
+                "07b-native-filled-grid", "Actual native crafting grid and four untaken result planks after closing IIM; EMI/JEI remain loaded.");
+        step("native-fill", "Verify actual fill conservation on the server", () -> command("verify_fill"),
+                () -> replyAfterCommand() && serverStatus.fill(), null, "Server confirms the real crafting grid and inventory.");
+
+        step("item-guide", "Open an independent native context for source checks", () -> { resize(1400, 900, 2); command("craft"); },
+                () -> mc.screen instanceof CraftingScreen && session() != null && !expanded(), null,
+                "Independent source-guide checks can still run after a Storage/fill integration failure.");
+        step("item-guide", "Open the player Item Guide entry point", this::altR,
+                () -> expanded() && separate(), null, "Actual packaged viewer; no synthetic guide screen.");
+        step("item-guide", "Search the enabled loot example", () -> searchIim("minecraft:totem_of_undying"),
+                () -> match("minecraft:totem_of_undying") >= 0, null, "Search the actual registered item.");
+        step("item-guide", "Select Totem of Undying", () -> select("minecraft:totem_of_undying"),
+                () -> selected("minecraft:totem_of_undying"), null, "Guide remains accessible for an item with no crafting recipe.");
+        step("item-guide", "Click How to get for the enabled item", this::clickGet,
+                () -> guideReady() && ClientGuide.INSTANCE.sources("mob").stream().anyMatch(source ->
+                        source.sourceId().equals("minecraft:entities/evoker")), null,
+                "Wait for an actual permitted server loot-table response.");
+        step("item-guide", "Show the enabled Evoker source", () -> searchIim("evoker"),
+                () -> guideReady() && ClientGuide.INSTANCE.sources("evoker").stream().anyMatch(source ->
+                        source.sourceId().equals("minecraft:entities/evoker")), "08-enabled-evoker-item-guide",
+                "Actual effective Evoker table evidence with conditional/unknown availability labels.");
+        step("item-guide", "Return to native viewer item search", this::returnToItems,
+                () -> !bool(panel(), "guide") && ((ItemStack) read(panel(), "selected")).isEmpty(), null,
+                "Normal recipe/item navigation in the same installed viewer.");
+        step("item-guide", "Search the still-registered Pasture item", () -> searchIim("cobblemon:pasture"),
+                () -> match("cobblemon:pasture") >= 0, null, "The item remains registered while its real recipe is disabled.");
+        step("item-guide", "Display Pasture's effective recipe state", () -> select("cobblemon:pasture"),
+                () -> selected("cobblemon:pasture") && recipes().isEmpty()
+                        && ClientCatalog.INSTANCE.all().stream().noneMatch(recipe -> recipe.id().toString().equals("cobblemon:pasture")),
+                "09-disabled-pasture-recipes", "The original TOP-priority restriction removes the recipe; IIM does not reconstruct it from bundled JSON.");
+        step("item-guide", "Display Pasture's Item Guide state", this::clickGet,
+                () -> guideReady() && ClientGuide.INSTANCE.sources("").stream().noneMatch(source ->
+                        source.kind().equals("recipe") && source.sourceId().equals("cobblemon:pasture")),
+                "10-disabled-pasture-item-guide", "No disabled Pasture crafting source is advertised; unknown/hidden/scripted sources are not called impossible.");
+
+        step("vitamin", "Open the actual empty brewing stand", () -> { resize(1400, 900, 2); command("brewing"); },
+                () -> mc.screen instanceof BrewingStandScreen && !expanded()
+                        && mc.player.containerMenu.getSlot(0).getItem().isEmpty()
+                        && inventoryCount("cobblemon:pp_up") == 1 && inventoryCount("cobblemon:kelpsy_berry") == 1, null,
+                "Real registered brewing stand and the original controlled player ingredients.");
+        step("vitamin", "Pick up PP Up with a normal inventory click", () -> clickPlayerItem("cobblemon:pp_up"),
+                () -> carried("cobblemon:pp_up", 1), null, "Physical GLFW click, no server stand.setItem or synthetic output.");
+        step("vitamin", "Place PP Up in the actual bottle slot", () -> clickNativeSlot(0),
+                () -> carriedEmpty() && slotIs(0, "cobblemon:pp_up", 1), null, "Cobblemon's real slot validation accepts its bottle input.");
+        step("vitamin", "Pick up the real Kelpsy Berry", () -> clickPlayerItem("cobblemon:kelpsy_berry"),
+                () -> carried("cobblemon:kelpsy_berry", 1), null, "Actual inventory ingredient.");
+        step("vitamin", "Place the berry in the real reagent slot", () -> clickNativeSlot(3),
+                () -> carriedEmpty() && slotIs(0, "cobblemon:pp_up", 1) && slotIs(3, "cobblemon:kelpsy_berry", 1),
+                "11-vitamin-brewing-before", "Native brewing screen before fuel: actual PP Up and Kelpsy Berry are visible in their accepted slots.");
+        step("vitamin", "Pick up the original blaze powder", () -> clickPlayerItem("minecraft:blaze_powder"),
+                () -> carried("minecraft:blaze_powder", 1), null, "The test does not create fuel during brewing.");
+        step("vitamin", "Insert fuel through the actual brewing screen", () -> clickNativeSlot(4),
+                () -> carriedEmpty() && mc.player.containerMenu instanceof BrewingStandMenu menu && menu.getBrewingTicks() > 0,
+                null, "Observe the real nonzero brew timer after normal menu input.");
+        step("vitamin", "Wait for the real Protein output", () -> {},
+                () -> slotIs(0, "cobblemon:protein", 1) && mc.player.containerMenu.getSlot(3).getItem().isEmpty()
+                        && carriedEmpty() && inventoryCount("cobblemon:pp_up") == 0
+                        && inventoryCount("cobblemon:kelpsy_berry") == 0,
+                "12-vitamin-brewing-after", "Actual ticking stand completes PP Up + Kelpsy Berry -> Protein; output is not simulated or moved into place.", 60_000);
+        step("vitamin", "Verify real brewing and catalog agreement on the server", () -> command("verify_brew"),
+                () -> replyAfterCommand() && serverStatus.brew(), null,
+                "The server checks the actual stand, consumed ingredient/fuel and active catalog output.");
+        step("server-summary", "Collect the final independent server assertions", () -> command("finish"),
+                () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+                "A final acknowledgement reports every successful and failed server assertion honestly.");
+    }
+
+    private void step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note) {
+        step(group, name, begin, ready, capture, note, 40_000);
+    }
+    private void step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeout) {
+        steps.add(new Step(group, name, begin, ready, capture, note, timeout));
+    }
+
+    private void tick(ClientTickEvent.Post ignored) {
+        if (finished || failureCapturePending) return;
+        try {
+            if (System.nanoTime() - launched > 900_000_000_000L) throw new FatalProbeFailure("Packaged client exceeded its fifteen-minute watchdog");
+            if (!runtimeVerified) { verifyRuntime(); runtimeVerified = true; manifest(); }
+            if (mc.level == null || mc.player == null || mc.getConnection() == null || mc.getOverlay() != null) return;
+            if (stepIndex >= steps.size()) { complete(); return; }
+            Step step = steps.get(stepIndex);
+            observeServerFailure(step);
+            if (!stepRunning) {
+                stepRunning = true; stepStarted = System.nanoTime(); stableTicks = 0; renderFrames = 0; captureDone = false;
+                System.out.println("IIM_PACKAGED_STEP: " + step.group() + " | " + step.name());
+                step.begin().run();
+            }
+            if ((System.nanoTime() - stepStarted) / 1_000_000L > step.timeoutMillis())
+                throw new IllegalStateException("Scenario timed out: " + step.name() + "; " + state());
+            if (pumpInput() || capturePending) return;
+            if (captureDone) { stepPassed(); return; }
+            if (step.ready().getAsBoolean()) stableTicks++; else stableTicks = 0;
+            if (stableTicks >= 8) {
+                if (step.capture() == null) stepPassed(); else {
+                    movePointer(2, 2); capturePending = true; renderFrames = 0;
+                }
+            }
+        } catch (Throwable error) {
+            boolean fatal = error instanceof FatalProbeFailure || !runtimeVerified
+                    || stepIndex >= steps.size() || steps.get(stepIndex).group().equals("bootstrap");
+            failGroup(error, fatal);
+        }
+    }
+
+    private void observeServerFailure(Step step) {
+        if (handledServerSequence == serverSequence || serverStatus == null) return;
+        handledServerSequence = serverSequence;
+        if (!serverStatus.failed() || serverStatus.finished()) return;
+        if (serverStatus.stage().equals("source_verification_failed") && !step.group().equals("item-guide")) {
+            failures.add(Map.of("group", "server-sources", "step", serverStatus.stage(), "reason", serverStatus.detail(),
+                    "fatal", false, "recorded_at_utc", Instant.now().toString()));
+            manifest();
+            return;
+        }
+        throw new IllegalStateException("Actual server assertion failed: " + serverStatus.stage() + ": " + serverStatus.detail());
+    }
+
+    private void frame(RenderFrameEvent.Post ignored) {
+        if (finished || mc.getOverlay() != null) return;
+        if (failureCapturePending) {
+            try { capture(failureCaptureName, "failed scenario", "Original framebuffer retained after a failed assertion.", true); }
+            catch (Throwable error) { System.out.println("IIM_PACKAGED_FAILURE_CAPTURE_UNAVAILABLE: " + error); }
+            failureCapturePending = false;
+            if (fatalFailure) finishFailure();
+            return;
+        }
+        if (!capturePending || mc.level == null || stepIndex >= steps.size() || inputProcess != null || !inputQueue.isEmpty()) return;
+        try {
+            if (++renderFrames < 3) return;
+            Step step = steps.get(stepIndex);
+            if (!step.ready().getAsBoolean()) { renderFrames = 0; return; }
+            capture(step.capture(), step.name(), step.note(), false);
+            capturePending = false; captureDone = true;
+        } catch (Throwable error) { failGroup(error, false); }
+    }
+
+    private void capture(String name, String scenario, String note, boolean failureImage) throws Exception {
+        Path path = output.resolve(name + ".png");
+        int width, height, distinct;
+        try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+            width = image.getWidth(); height = image.getHeight();
+            require(width >= 320 && height >= 240, "Actual framebuffer is unexpectedly small");
+            var colors = new java.util.HashSet<Integer>();
+            for (int y = 0; y < height; y += Math.max(1, height / 40))
+                for (int x = 0; x < width; x += Math.max(1, width / 40)) colors.add(image.getPixelRGBA(x, y));
+            distinct = colors.size(); require(distinct >= 8, "Actual framebuffer lacks a rendered scene");
+            image.writeToFile(path);
+        }
+        require(Files.size(path) >= 4096, "Original framebuffer PNG was not written correctly");
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("file", path.getFileName().toString()); entry.put("scenario", scenario); entry.put("note", note);
+        entry.put("failure_evidence", failureImage); entry.put("original_framebuffer_capture", true);
+        entry.put("image_modified_after_capture", false); entry.put("width", width); entry.put("height", height);
+        entry.put("sampled_distinct_colors", distinct); entry.put("bytes", Files.size(path)); entry.put("sha256", sha256(path));
+        entry.put("captured_at_utc", Instant.now().toString()); entry.put("actions_run", property("iim.test.run"));
+        entry.put("harness_commit", property("iim.test.commit")); entry.put("production_commit", property("iim.test.productionCommit"));
+        entry.put("candidate_jar", property("iim.test.jarName")); entry.put("candidate_sha256", property("iim.packaged.expectedSha256"));
+        entry.put("ui", uiEvidence()); captures.add(entry); manifest();
+        System.out.println("IIM_PACKAGED_CAPTURE: " + path.getFileName() + " " + width + "x" + height + " sha256=" + entry.get("sha256"));
+    }
+
+    private void stepPassed() {
+        Step step = steps.get(stepIndex);
+        results.add(Map.of("group", step.group(), "step", step.name(), "status", "passed",
+                "elapsed_ms", (System.nanoTime() - stepStarted) / 1_000_000L));
+        stepIndex++; stepRunning = false; capturePending = false; captureDone = false;
+        manifest();
+    }
+
+    private void failGroup(Throwable error, boolean fatal) {
+        if (finished || failureCapturePending) return;
+        error.printStackTrace();
+        Step step = stepIndex < steps.size() ? steps.get(stepIndex) : null;
+        String group = step == null ? "completion" : step.group();
+        failures.add(Map.of("group", group, "step", step == null ? "completion" : step.name(), "reason", error.toString(),
+                "fatal", fatal, "recorded_at_utc", Instant.now().toString(), "state", state()));
+        if (inputProcess != null && inputProcess.isAlive()) inputProcess.destroyForcibly();
+        inputProcess = null; inputQueue.clear();
+        // Only release test-held modifiers; never reconfigure the real bindings or overlays.
+        try { new ProcessBuilder("xdotool", "keyup", "Alt_L", "Control_L", "Shift_L").start(); }
+        catch (Exception ignored) {}
+        failureCaptureName = String.format("failure-%02d-%s", failures.size(), group);
+        failureCapturePending = true; fatalFailure = fatal;
+        if (step != null) {
+            results.add(Map.of("group", group, "step", step.name(), "status", "failed", "reason", error.toString()));
+            stepIndex++;
+            while (stepIndex < steps.size() && (fatal || steps.get(stepIndex).group().equals(group))) {
+                Step skipped = steps.get(stepIndex++);
+                results.add(Map.of("group", skipped.group(), "step", skipped.name(), "status", "not_executed",
+                        "reason", fatal ? "Fatal identity/bootstrap failure" : "Dependent step skipped after this group's failure"));
+            }
+        }
+        stepRunning = false; capturePending = false; captureDone = false; status = "running_with_failures";
+        manifest();
+        System.out.println("IIM_PACKAGED_GROUP_FAIL: " + group + " | " + error);
+    }
+
+    private void complete() {
+        long successfulCaptures = captures.stream().filter(entry -> !Boolean.TRUE.equals(entry.get("failure_evidence"))).count();
+        boolean serverPassed = serverStatus != null && serverStatus.finished() && !serverStatus.failed()
+                && serverStatus.storage() && serverStatus.fill() && serverStatus.brew() && serverStatus.sources();
+        if (successfulCaptures != EXPECTED_CAPTURES || !serverPassed) failures.add(Map.of("group", "completion", "step", "coverage",
+                "reason", "Expected 13 successful original captures and all server assertions; captures=" + successfulCaptures
+                        + ", serverPassed=" + serverPassed, "fatal", false));
+        if (!failures.isEmpty()) { finishFailure(); return; }
+        status = "passed"; finished = true; manifest();
+        writeStatus("IIM_PACKAGED_VISUAL_PASS: exact packaged IIM JAR; actual Storage/EMI/JEI/Cobblemon fixture; 13 original rendered captures and real input/server assertions; not full-pack verification");
+        mc.stop();
+    }
+
+    private void finishFailure() {
+        status = captures.stream().anyMatch(entry -> !Boolean.TRUE.equals(entry.get("failure_evidence"))) ? "partial_failure" : "failed";
+        finished = true; manifest();
+        writeStatus("IIM_PACKAGED_VISUAL_FAIL: " + failures.size() + " recorded failures; independent completed and unexecuted scenarios are listed in packaged-manifest.json");
+        mc.stop();
+    }
+    private void writeStatus(String message) {
+        System.out.println(message);
+        try { Files.writeString(output.resolve("packaged-status.txt"), message + "\n", StandardCharsets.UTF_8); }
+        catch (Exception error) { error.printStackTrace(); }
+    }
+
+    private void verifyRuntime() throws Exception {
+        Map<String, String> pins = Map.of(
+                "iim", "7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d",
+                "anyastorage", "7c4efed5b7cc3f93db029ba235d153366848fb33a3cf6b018dd7343281562912",
+                "emi", "b68691f94f0727fc517cac2ab55bd6658d1179cc8cc715fe610b60c37469bc4c",
+                "jei", "f8f2d378f6291bb003e7aeb0675917227df5a428aa0842453ec3235d82ad735b",
+                "cobblemon", "89306baca7b4332fc4dcc448507b45ca0133254c70f77990a63c500ed9a7b863");
+        require(property("iim.packaged.expectedSha256").equals(pins.get("iim")), "Requested IIM identity differs from the authorized original JAR");
+        Map<String, Object> loadedFiles = new LinkedHashMap<>();
+        Path iimFile = null;
+        for (var pin : pins.entrySet()) {
+            require(ModList.get().isLoaded(pin.getKey()), "Required actual mod missing: " + pin.getKey());
+            Path path = ModList.get().getModFileById(pin.getKey()).getFile().getFilePath().toAbsolutePath().normalize();
+            require(Files.isRegularFile(path), "Runtime mod is not a packaged JAR file: " + pin.getKey() + " -> " + path);
+            String actual = sha256(path);
+            require(actual.equals(pin.getValue()), "Runtime mod hash mismatch: " + pin.getKey() + " -> " + actual);
+            String version = ModList.get().getModContainerById(pin.getKey()).orElseThrow().getModInfo().getVersion().toString();
+            loadedFiles.put(pin.getKey(), Map.of("path", path.toString(), "sha256", actual, "version", version, "bytes", Files.size(path)));
+            if (pin.getKey().equals("iim")) iimFile = path;
+        }
+        require(iimFile != null, "No runtime IIM JAR");
+        String origin = Iim.class.getProtectionDomain().getCodeSource().getLocation().toExternalForm();
+        List<URL> classResources = Collections.list(Iim.class.getClassLoader().getResources("dev/anya/iim/Iim.class"));
+        require(classResources.size() == 1, "Duplicate/missing IIM class resources: " + classResources);
+        String resource = classResources.getFirst().toExternalForm();
+        require((origin.contains(iimFile.getFileName().toString()) || resource.contains(iimFile.getFileName().toString()))
+                        && !origin.contains("/build/classes/") && !resource.contains("/build/classes/"),
+                "IIM class origin is not the original packaged runtime file: " + origin + " | " + resource);
+        KeyMapping binding = (KeyMapping) read(IimClient.class, "SHOW");
+        require(binding.getKeyModifier() == KeyModifier.ALT && binding.getKey().getValue() == GLFW.GLFW_KEY_R,
+                "Production Alt+R binding was changed before the probe");
+        runtime.put("verified_mod_files", loadedFiles); runtime.put("iim_class_code_source", origin);
+        runtime.put("iim_class_resource", resource); runtime.put("iim_class_resource_count", classResources.size());
+        runtime.put("iim_original_jar_loaded", true); runtime.put("production_binding", binding.getTranslatedKeyMessage().getString());
+        runtime.put("loaded_mods", ModList.get().getMods().stream().map(mod -> mod.getModId() + "@" + mod.getVersion()).sorted().toList());
+        System.out.println("IIM_PACKAGED_RUNTIME_IDENTITY_PASS: " + iimFile + " sha256=" + pins.get("iim"));
+    }
+
+    private void command(String suffix) {
+        require(mc.getConnection() != null, "No actual server connection for fixture command");
+        awaitedSequence = serverSequence;
+        awaitedStage = switch (suffix) {
+            case "verify_storage" -> "storage_verified";
+            case "verify_fill" -> "fill_verified";
+            case "verify_brew" -> "brew_verified";
+            default -> "";
+        };
+        mc.getConnection().sendCommand("iim_packaged " + suffix);
+    }
+    private boolean replyAfterCommand() { return serverStatus != null && successfulServerStages.getOrDefault(awaitedStage, 0) > awaitedSequence; }
+    private boolean serverAt(String stage) { return successfulServerStages.containsKey(stage); }
+
+    private void resize(int width, int height, int scale) {
+        mc.options.guiScale().set(scale); mc.getWindow().setWindowed(width, height); mc.resizeDisplay();
+        GLFW.glfwFocusWindow(mc.getWindow().getWindow());
+        GLFW.glfwSetCursorPos(mc.getWindow().getWindow(), 2, 2);
+    }
+    private void altR() {
+        // Separate OS commands/ticks keep Alt physically down during GLFW's R callback.
+        enqueue("keydown", "Alt_L"); enqueue("key", "--delay", "120", "r"); enqueue("keyup", "Alt_L");
+    }
+    private void key(String keysym) { enqueue("key", "--clearmodifiers", "--delay", "80", keysym); }
+    private void type(String value) { if (!value.isEmpty()) enqueue("type", "--clearmodifiers", "--delay", "25", "--", value); }
+    private void edit(Rect area, String value) { click(area); key("ctrl+a"); key("BackSpace"); type(value); key("Return"); }
+    private void searchIim(String value) {
+        require(expanded(), "Cannot search a collapsed IIM view");
+        Rect area = bounds(); edit(new Rect(area.x() + 7, area.y() + 27, area.width() - 14, 18), value);
+    }
+    private void click(Rect area) {
+        require(area.width() > 0 && area.height() > 0, "Real control has no clickable bounds: " + area);
+        click(area.x() + area.width() / 2.0, area.y() + area.height() / 2.0);
+    }
+    private void click(double guiX, double guiY) {
+        movePointer(guiX, guiY); enqueue("click", "1");
+    }
+    private void movePointer(double guiX, double guiY) {
+        require(guiX >= 0 && guiY >= 0 && guiX < mc.getWindow().getGuiScaledWidth()
+                && guiY < mc.getWindow().getGuiScaledHeight(), "Actual target is outside the current GUI viewport");
+        int[] x = new int[1], y = new int[1], w = new int[1], h = new int[1];
+        long window = mc.getWindow().getWindow();
+        GLFW.glfwGetWindowPos(window, x, y); GLFW.glfwGetWindowSize(window, w, h); GLFW.glfwFocusWindow(window);
+        int px = x[0] + (int) Math.floor(guiX * w[0] / mc.getWindow().getGuiScaledWidth());
+        int py = y[0] + (int) Math.floor(guiY * h[0] / mc.getWindow().getGuiScaledHeight());
+        enqueue("mousemove", Integer.toString(px), Integer.toString(py));
+    }
+    private void enqueue(String... arguments) {
+        List<String> command = new ArrayList<>(); command.add("xdotool"); Collections.addAll(command, arguments);
+        inputQueue.add(List.copyOf(command));
+    }
+    private boolean pumpInput() throws Exception {
+        if (inputProcess != null) {
+            if (inputProcess.isAlive()) {
+                require(System.nanoTime() - inputStarted < 10_000_000_000L, "Hosted OS input command timed out");
+                return true;
+            }
+            require(inputProcess.exitValue() == 0, "Hosted OS input command failed; see os-input.log");
+            inputProcess = null;
+        }
+        if (inputQueue.isEmpty()) return false;
+        List<String> command = inputQueue.removeFirst();
+        inputs.add(Map.of("at_utc", Instant.now().toString(), "step", steps.get(stepIndex).name(), "command", command));
+        inputProcess = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(output.resolve("os-input.log").toFile())).start();
+        inputStarted = System.nanoTime(); return true;
+    }
+
+    private boolean storageReady() {
+        return mc.screen != null && mc.screen.getClass().getName().equals(STORAGE_SCREEN) && session() != null && !expanded()
+                && boolCall(mc.player.containerMenu, "chestView") && storageNumber("capacity") == 216;
+    }
+    private boolean storageSettled() {
+        if (mc.screen == null || !mc.screen.getClass().getName().equals(STORAGE_SCREEN)) return false;
+        Object chest = read(mc.screen, "chest");
+        return read(chest, "pendingText") == null && (Integer) read(chest, "requestedRow") < 0;
+    }
+    private String storageQuery() { return ((EditBox) read(mc.screen, "input")).getValue(); }
+    private int storageNumber(String method) { return ((Number) call(mc.player.containerMenu, method)).intValue(); }
+    private boolean storageBoolean(String method) { return boolCall(mc.screen, method); }
+    private Rect storageBounds(String method, Object... arguments) {
+        require(mc.screen != null && mc.screen.getClass().getName().equals(STORAGE_SCREEN), "Expected the actual Storage screen");
+        call(mc.screen, "emiMainBounds"); // Public accessor performs the owning screen's normal reflow.
+        Object box = call(mc.screen, method, arguments);
+        return new Rect(numberCall(box, "x"), numberCall(box, "y"), numberCall(box, "width"), numberCall(box, "height"));
+    }
+    private void retainStorage() {
+        require(storageSettled(), "Storage has an unacknowledged native query/viewport request");
+        retained = new StorageContext(mc.screen, mc.player.containerMenu.containerId, storageNumber("session"), storageQuery(),
+                storageNumber("firstSlot"), storageBoolean("chestDrawerOpen"), initializations.getOrDefault(mc.screen, 0),
+                openingEvents, inventorySnapshot());
+    }
+    private boolean storageContextIntact() {
+        require(retained != null && mc.screen == retained.screen(), "IIM replaced the actual Storage screen");
+        require(mc.player.containerMenu.containerId == retained.menuId() && storageNumber("session") == retained.storageSession(),
+                "IIM changed the original Storage menu/session");
+        require(storageQuery().equals(retained.query()) && storageNumber("firstSlot") == retained.firstSlot()
+                && storageBoolean("chestDrawerOpen") == retained.drawer(), "Storage query, scroll or drawer context changed inside IIM");
+        require(!bool(mc.screen, "retired") && !bool(mc.screen, "cleaned") && !bool(mc.screen, "closeRequested"),
+                "Storage was retired/cleaned/closed by the recipe view");
+        require(initializations.getOrDefault(mc.screen, 0) == retained.initCount() && openingEvents == retained.openingCount(),
+                "Opening/returning from IIM invoked another screen lifecycle");
+        require(inventorySnapshot().equals(retained.inventory()) && carriedEmpty(), "Storage/IIM navigation changed the player inventory/cursor");
+        return true;
+    }
+
+    private EditBox emiSearch() {
+        try {
+            Object search = Class.forName("dev.emi.emi.screen.EmiScreenManager").getField("search").get(null);
+            require(search instanceof EditBox, "Actual EMI search widget is not available");
+            return (EditBox) search;
+        } catch (ReflectiveOperationException error) { throw new IllegalStateException("Exact EMI search accessor changed", error); }
+    }
+    private Rect emiSearchBounds() {
+        EditBox box = emiSearch();
+        require(box.visible && box.getWidth() > 0 && box.getHeight() > 0, "Actual EMI overlay search is not visible");
+        return new Rect(box.getX(), box.getY(), box.getWidth(), box.getHeight());
+    }
+    private String emiSearchText() { return (String) staticCall("dev.emi.emi.api.EmiApi", "getSearchText"); }
+    private boolean emiSearchFocused() { return Boolean.TRUE.equals(staticCall("dev.emi.emi.api.EmiApi", "isSearchFocused")); }
+
+    private Object session() { return read(IimClient.class, "active"); }
+    private Object panel() { Object s = session(); return s == null ? null : read(s, "panel"); }
+    private boolean expanded() { return bool(session(), "expanded"); }
+    private boolean separate() { return plan() != null && plan().mode() == LayoutPlanner.Mode.SEPARATE; }
+    private LayoutPlanner.Plan plan() { Object s = session(); return s == null ? null : (LayoutPlanner.Plan) read(s, "plan"); }
+    private Rect bounds() { return (Rect) read(panel(), "bounds"); }
+    @SuppressWarnings("unchecked") private List<ItemIndex.Entry> matches() { return (List<ItemIndex.Entry>) read(panel(), "matches"); }
+    private int match(String id) {
+        if (panel() == null) return -1;
+        List<ItemIndex.Entry> list = matches();
+        for (int i = 0; i < list.size(); i++) if (list.get(i).id().equals(id)) return i;
+        return -1;
+    }
+    private void select(String id) {
+        int match = match(id); require(match >= 0, "Actual IIM search did not expose " + id);
+        Rect b = bounds(); int columns = Math.min(10, Math.max(1, (b.width() - 14) / 20));
+        int rows = Math.min(8, Math.max(1, (b.height() - 113) / 20));
+        require(match < Math.min(80, columns * rows), "Fixture item requires an unhandled extra result page");
+        int x0 = b.x() + (b.width() - columns * 20) / 2;
+        click(x0 + match % columns * 20 + 9, b.y() + 71 + match / columns * 20 + 9);
+    }
+    private boolean selected(String id) { return panel() != null && stackId((ItemStack) read(panel(), "selected")).equals(id); }
+    @SuppressWarnings("unchecked") private List<DisplayRecipe> recipes() { return (List<DisplayRecipe>) read(panel(), "recipes"); }
+    private int recipeIndex(String id) {
+        for (int i = 0; i < recipes().size(); i++) if (recipes().get(i).id().toString().equals(id)) return i;
+        return -1;
+    }
+    private DisplayRecipe currentRecipe() { return recipes().get((Integer) read(panel(), "recipePage")); }
+    private boolean currentRecipeIs(String id) { return !recipes().isEmpty() && currentRecipe().id().toString().equals(id); }
+    private void chooseRecipe(String id) {
+        int desired = recipeIndex(id); require(desired >= 0, "Active recipe missing from native viewer: " + id);
+        int current = (Integer) read(panel(), "recipePage");
+        for (int i = 0; i < Math.floorMod(desired - current, recipes().size()); i++) key("Right");
+    }
+    private boolean proteinRecipeCorrect() {
+        DisplayRecipe recipe = currentRecipe();
+        return recipe.category().equals("cobblemon:brewing_stand") && !recipe.transferable()
+                && stackId(recipe.output()).equals("cobblemon:protein") && recipe.output().getCount() == 1
+                && recipe.inputs().size() == 2
+                && recipe.inputs().get(0).alternatives().stream().anyMatch(stack -> stackId(stack).equals("cobblemon:pp_up"))
+                && recipe.inputs().get(1).alternatives().stream().anyMatch(stack -> stackId(stack).equals("cobblemon:kelpsy_berry"));
+    }
+    private void clickGet() { Rect b = bounds(); click(b.right() - 52, b.y() + 57); }
+    private void returnToItems() { key("r"); key("BackSpace"); }
+    private boolean guideReady() { return bool(panel(), "guide") && "ready".equals(ClientGuide.INSTANCE.status()) && !ClientGuide.INSTANCE.collecting(); }
+
+    private void clickNativeSlot(int index) {
+        require(mc.screen instanceof AbstractContainerScreen<?>, "No actual container for normal slot input");
+        AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) mc.screen;
+        var slot = screen.getMenu().getSlot(index);
+        click(screen.getGuiLeft() + slot.x + 8, screen.getGuiTop() + slot.y + 8);
+    }
+    private void clickPlayerItem(String id) {
+        for (int i = 0; i < mc.player.containerMenu.slots.size(); i++) {
+            var slot = mc.player.containerMenu.getSlot(i);
+            if (slot.container == mc.player.getInventory() && stackId(slot.getItem()).equals(id)) { clickNativeSlot(i); return; }
+        }
+        throw new IllegalStateException("Required original inventory ingredient is missing: " + id);
+    }
+    private boolean carriedEmpty() { return mc.player != null && mc.player.containerMenu.getCarried().isEmpty(); }
+    private boolean carried(String id, int count) {
+        ItemStack stack = mc.player.containerMenu.getCarried(); return stackId(stack).equals(id) && stack.getCount() == count;
+    }
+    private boolean slotIs(int slot, String id, int count) {
+        ItemStack stack = mc.player.containerMenu.getSlot(slot).getItem(); return stackId(stack).equals(id) && stack.getCount() == count;
+    }
+    private int inventoryCount(String id) {
+        return mc.player == null ? -1 : mc.player.getInventory().items.stream().filter(stack -> stackId(stack).equals(id)).mapToInt(ItemStack::getCount).sum();
+    }
+    private int gridCount(String id) {
+        int total = 0;
+        for (int i = 1; i <= 9; i++) { ItemStack stack = mc.player.containerMenu.getSlot(i).getItem(); if (stackId(stack).equals(id)) total += stack.getCount(); }
+        return total;
+    }
+    private String inventorySnapshot() {
+        if (mc.player == null) return "no player";
+        StringBuilder text = new StringBuilder();
+        for (ItemStack stack : mc.player.getInventory().items) text.append(stackId(stack)).append(':').append(stack.getCount()).append(';');
+        return text.toString();
+    }
+
+    private Map<String, Object> uiEvidence() {
+        Map<String, Object> ui = new LinkedHashMap<>();
+        ui.put("screen_class", mc.screen == null ? "none" : mc.screen.getClass().getName());
+        ui.put("gui_scale", mc.getWindow().getGuiScale()); ui.put("requested_gui_scale", mc.options.guiScale().get());
+        ui.put("gui_width", mc.getWindow().getGuiScaledWidth()); ui.put("gui_height", mc.getWindow().getGuiScaledHeight());
+        ui.put("fullscreen", mc.getWindow().isFullscreen()); ui.put("iim_expanded", expanded());
+        ui.put("iim_layout", plan() == null ? "none" : plan().mode().name());
+        ui.put("catalog_authoritative", ClientCatalog.INSTANCE.authoritative()); ui.put("catalog_recipes", ClientCatalog.INSTANCE.all().size());
+        if (mc.player != null) {
+            ui.put("menu_id", mc.player.containerMenu.containerId); ui.put("menu_class", mc.player.containerMenu.getClass().getName());
+            ui.put("carried_item", stackId(mc.player.containerMenu.getCarried())); ui.put("carried_count", mc.player.containerMenu.getCarried().getCount());
+        }
+        if (panel() != null) {
+            ui.put("selected_item", stackId((ItemStack) read(panel(), "selected"))); ui.put("guide_visible", bool(panel(), "guide"));
+            if (expanded() && !bool(panel(), "guide") && !((ItemStack) read(panel(), "selected")).isEmpty() && !recipes().isEmpty()) {
+                DisplayRecipe recipe = currentRecipe();
+                ui.put("recipe_id", recipe.id().toString()); ui.put("recipe_type", recipe.category());
+                ui.put("recipe_output", stackId(recipe.output())); ui.put("recipe_transferable", recipe.transferable());
+            }
+            if (bool(panel(), "guide")) {
+                String query = ((EditBox) read(panel(), "guideSearch")).getValue();
+                ui.put("guide_query", query); ui.put("guide_status", ClientGuide.INSTANCE.status());
+                ui.put("visible_guide_sources", ClientGuide.INSTANCE.sources(query));
+            }
+        }
+        try { ui.put("emi_search_text", emiSearchText()); ui.put("emi_search_focused", emiSearchFocused()); ui.put("emi_search_bounds", emiSearchBounds()); }
+        catch (RuntimeException absent) { ui.put("emi_search_observation", absent.toString()); }
+        if (mc.screen != null && mc.screen.getClass().getName().equals(STORAGE_SCREEN)) {
+            ui.put("storage_query", storageQuery()); ui.put("storage_first_slot", storageNumber("firstSlot"));
+            ui.put("storage_session", storageNumber("session")); ui.put("storage_drawer_open", storageBoolean("chestDrawerOpen"));
+            ui.put("storage_main_bounds", storageBounds("emiMainBounds"));
+            ui.put("storage_retired", bool(mc.screen, "retired")); ui.put("storage_cleaned", bool(mc.screen, "cleaned"));
+        }
+        if (mc.player != null && mc.player.containerMenu instanceof BrewingStandMenu menu) {
+            List<Map<String, Object>> machine = new ArrayList<>();
+            for (int i = 0; i < 5; i++) { ItemStack stack = menu.getSlot(i).getItem(); machine.add(Map.of("slot", i, "item", stackId(stack), "count", stack.getCount())); }
+            ui.put("brewing_slots", machine); ui.put("brew_ticks", menu.getBrewingTicks()); ui.put("fuel", menu.getFuel());
+        }
+        return ui;
+    }
+    private String state() {
+        return "screen=" + (mc.screen == null ? "none" : mc.screen.getClass().getName()) + ", expanded=" + expanded()
+                + ", layout=" + (plan() == null ? "none" : plan().mode()) + ", server=" + (serverStatus == null ? "none" : serverStatus.stage());
+    }
+    private void manifest() {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("format", 1); data.put("status", status); data.put("scope", "targeted actual packaged-JAR integration fixture");
+        data.put("full_pack_verified", false); data.put("unchanged_production_jar_verified", runtimeVerified);
+        data.put("production_commit", property("iim.test.productionCommit")); data.put("harness_commit", property("iim.test.commit"));
+        data.put("actions_run", property("iim.test.run")); data.put("candidate_jar", property("iim.test.jarName"));
+        data.put("candidate_sha256", property("iim.packaged.expectedSha256")); data.put("runtime", runtime);
+        data.put("inputs", "Actual xdotool/X11/GLFW key and button events; production Alt+R binding unchanged; fixture setup commands are separately identified.");
+        data.put("input_log", List.copyOf(inputs)); data.put("expected_successful_captures", EXPECTED_CAPTURES);
+        data.put("scenario_results", List.copyOf(results)); data.put("captures", List.copyOf(captures));
+        data.put("pending_scenarios", steps.subList(Math.min(stepIndex, steps.size()), steps.size()).stream()
+                .map(step -> Map.of("group", step.group(), "step", step.name())).toList());
+        data.put("failures", List.copyOf(failures)); data.put("server_status_events", List.copyOf(serverEvents));
+        data.put("not_verified", List.of("Complete Cobblemon Unyielding overrides/resources and viewer addons", "Private installed profile byte identity",
+                "Universal screen repositioning", "Independent JEI-only overlay mode", "Full-pack startup/rejoin performance"));
+        data.put("overlays_disabled_for_test", false); data.put("synthetic_screen_used", false);
+        data.put("headless_results_are_not_screenshots", true); data.put("recorded_at_utc", Instant.now().toString());
+        try { Files.writeString(output.resolve("packaged-manifest.json"), JSON.toJson(data), StandardCharsets.UTF_8); }
+        catch (Exception error) { throw new IllegalStateException("Cannot write packaged evidence manifest", error); }
+    }
+
+    private static Object read(Object owner, String name) {
+        if (owner == null) return null;
+        Class<?> type = owner instanceof Class<?> c ? c : owner.getClass();
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            try { Field field = current.getDeclaredField(name); field.setAccessible(true); return field.get(owner instanceof Class<?> ? null : owner); }
+            catch (NoSuchFieldException ignored) {}
+            catch (ReflectiveOperationException error) { throw new IllegalStateException("Cannot observe field " + name, error); }
+        }
+        throw new IllegalStateException("Observed field missing: " + type.getName() + "." + name);
+    }
+    private static Object call(Object owner, String name, Object... arguments) {
+        require(owner != null, "No object for public accessor " + name);
+        for (Method method : owner.getClass().getMethods()) if (method.getName().equals(name) && method.getParameterCount() == arguments.length) {
+            try { return method.invoke(owner, arguments); }
+            catch (ReflectiveOperationException error) { throw new IllegalStateException("Actual public accessor failed: " + name, error); }
+        }
+        throw new IllegalStateException("Actual public accessor missing: " + owner.getClass().getName() + "." + name);
+    }
+    private static Object staticCall(String owner, String name) {
+        try { return Class.forName(owner).getMethod(name).invoke(null); }
+        catch (ReflectiveOperationException error) { throw new IllegalStateException("Actual public static accessor failed: " + owner + "." + name, error); }
+    }
+    private static int numberCall(Object owner, String name) { return ((Number) call(owner, name)).intValue(); }
+    private static boolean boolCall(Object owner, String name) { return Boolean.TRUE.equals(call(owner, name)); }
+    private static boolean bool(Object owner, String name) { return owner != null && Boolean.TRUE.equals(read(owner, name)); }
+    private static String stackId(ItemStack stack) { return stack == null || stack.isEmpty() ? "minecraft:air" : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(); }
+    private static String property(String name) { return System.getProperty(name, "unspecified"); }
+    private static void require(boolean condition, String reason) { if (!condition) throw new IllegalStateException(reason); }
+    private static String sha256(Path path) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream stream = Files.newInputStream(path)) {
+            byte[] buffer = new byte[65536]; int count;
+            while ((count = stream.read(buffer)) >= 0) if (count > 0) digest.update(buffer, 0, count);
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+    private static final class FatalProbeFailure extends RuntimeException { private FatalProbeFailure(String message) { super(message); } }
+}

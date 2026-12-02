@@ -3,18 +3,70 @@ on:
   push:
     branches: ['iim/**']
   workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Verification scope (packaged reuses the exact previously emitted IIM candidate)'
+        required: true
+        default: packaged
+        type: choice
+        options: [packaged, core, all]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: iim-test-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test-build:
-    # Standard hosted Linux runners are free for this public repository.
+  verification-scope:
     if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.scope.outputs.core }}
+      packaged: ${{ steps.scope.outputs.packaged }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select only the affected verification
+        id: scope
+        env:
+          IIM_EVENT: ${{ github.event_name }}
+          IIM_MANUAL_SUITE: ${{ inputs.suite }}
+          IIM_PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          if os.environ['IIM_EVENT'] == 'workflow_dispatch':
+              suite = os.environ['IIM_MANUAL_SUITE']
+              core, packaged = suite in ('core', 'all'), suite in ('packaged', 'all')
+          else:
+              before = os.environ.get('IIM_PUSH_BEFORE', '')
+              if before and before != '0' * 40:
+                  try:
+                      changed = subprocess.check_output(['git', 'diff', '--name-only', before, 'HEAD'], text=True).splitlines()
+                  except subprocess.CalledProcessError:
+                      changed = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+              else:
+                  changed = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+              core = any(p.startswith(('src/',)) or p in ('build.gradle', 'settings.gradle', 'gradle.properties')
+                         or p in ('scripts/run_hosted_visual.sh', 'scripts/verify_artifact.py') for p in changed)
+              packaged = any(p.startswith('packaged-verification/') or p in (
+                  '.github/workflows/test-build.yml', 'scripts/prepare_packaged_fixture.py',
+                  'scripts/run_packaged_visual.sh', 'scripts/collect_packaged_evidence.py') for p in changed)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'core={str(core).lower()}\npackaged={str(packaged).lower()}\n')
+          print(f'Core rebuild required: {core}; exact packaged-JAR verification: {packaged}')
+          PY
+
+  test-build:
+    needs: verification-scope
+    # Standard hosted Linux runners are free for this public repository.
+    if: github.event.repository.private == false && needs.verification-scope.outputs.core == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -90,4 +142,71 @@ jobs:
           name: IIM-evidence-${{ github.sha }}
           path: build/evidence/
           if-no-files-found: warn
+          retention-days: 7
+
+  packaged-compatibility:
+    needs: verification-scope
+    if: github.event.repository.private == false && needs.verification-scope.outputs.packaged == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact verification commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Java 21
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Gradle 9.2.1
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '9.2.1'
+          cache-disabled: true
+      - name: Reuse the exact candidate and completed evidence
+        id: inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 46523570591 --repo "$GITHUB_REPOSITORY" --name IIM-test-235d24915758adada01078f52fe79302629463ba --dir packaged-verification/inputs/candidate
+          gh run download 46523570591 --repo "$GITHUB_REPOSITORY" --name IIM-evidence-235d24915758adada01078f52fe79302629463ba --dir build/reused-original
+          mkdir -p build/evidence/packaged
+          java -version 2> build/evidence/packaged/java-version.txt
+          python3 scripts/prepare_packaged_fixture.py
+      - name: Compile only the separate test probe
+        id: compile
+        run: gradle --no-daemon --console=plain -p packaged-verification classes
+      - name: Prepare actual rendered client and native input
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth xdotool mesa-utils libgl1-mesa-dri libglx-mesa0
+      - name: Exercise packaged IIM with actual Storage and overlays
+        id: visual
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          GALLIUM_DRIVER: llvmpipe
+        run: bash scripts/run_packaged_visual.sh
+      - name: Consolidate original captures and reused results
+        if: always()
+        env:
+          IIM_INPUTS_OUTCOME: ${{ steps.inputs.outcome }}
+          IIM_COMPILE_OUTCOME: ${{ steps.compile.outcome }}
+          IIM_VISUAL_OUTCOME: ${{ steps.visual.outcome }}
+        run: python3 scripts/collect_packaged_evidence.py
+      - name: Upload consolidated packaged verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IIM-packaged-evidence-${{ github.sha }}
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Return the unchanged exact tested candidate
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: IIM-tested-packaged-235d24915758-${{ github.run_id }}
+          path: packaged-verification/inputs/candidate/
+          if-no-files-found: error
           retention-days: 7
