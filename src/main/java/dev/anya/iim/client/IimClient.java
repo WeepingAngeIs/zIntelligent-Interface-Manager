@@ -199,10 +199,13 @@ public final class IimClient {
         if (s != null && s.expanded && (s.panel.character(event.getCodePoint(), event.getModifiers()) || !s.plan.docked())) event.setCanceled(true);
     }
 
-    /** Runs at the screen dispatch boundary, before early overlay key mixins. */
+    /** Runs at native callback entry, before early overlay key mixins. */
     public static boolean routeKeyboard(long window, int key, int scan, int action, int modifiers) {
         Minecraft mc = Minecraft.getInstance();
         if (window != mc.getWindow().getWindow() || mc.getOverlay() != null) return false;
+        // Keep configurable global keys and vanilla narrator/debug handling available.
+        if (mc.options.keyFullscreen.matches(key, scan) || mc.options.keyScreenshot.matches(key, scan)
+                || key == GLFW.GLFW_KEY_F3 || key == GLFW.GLFW_KEY_B && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) return false;
         Session s = session(mc.screen); if (s == null) return false;
         boolean handled = action == GLFW.GLFW_RELEASE ? keyReleased(s, key)
                 : (action == GLFW.GLFW_PRESS || action == GLFW.GLFW_REPEAT)

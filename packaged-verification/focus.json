@@ -9,5 +9,6 @@
   "focus_baseline_artifact": "IIM-focus-evidence-04df366d223f1a7de787142d3960080820639b85",
   "prior_build_run": 46834748092,
   "prior_build_evidence_artifact": "IIM-focus-build-evidence-6f80611a082052d9ca561aaf5ef690433dddd7a4",
+  "partial_runs": [{"run": 46835146457, "artifact": "IIM-focus-evidence-1982ca79b7a076458c9b9e3b428c8529870499d9"}],
   "scope": "Text readability and keyboard focus with exact existing Storage/EMI fixture; no Protein or fill execution"
 }

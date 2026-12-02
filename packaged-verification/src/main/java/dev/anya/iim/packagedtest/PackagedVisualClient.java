@@ -72,7 +72,7 @@ public final class PackagedVisualClient {
     private final boolean guideOnly = selectedGroups.equals("guide-only");
     private final boolean focusOnly = selectedGroups.equals("focus");
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = focusOnly ? (focusBaseline ? 5 : 8) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
     private final long launched = System.nanoTime();
     private final List<Step> steps = new ArrayList<>();
     private final List<Map<String, Object>> results = new ArrayList<>();
@@ -196,6 +196,13 @@ public final class PackagedVisualClient {
                     "The full real server notice and controls are accessible, with no silently dropped characters.");
             step("text-normal", "Escape returns from details to the guide", () -> key("Escape"),
                     () -> expanded() && !bool(panel(), "details") && guideReady(), null, "Details do not close the native menu or IIM.");
+            step("text-normal", "Preserve the native fullscreen key while IIM owns input", () -> key("F11"),
+                    () -> mc.getWindow().isFullscreen() && expanded() && guideReady() && statusReadable(),
+                    "text-06b-fullscreen-footer", "The early keyboard hook preserves the real fullscreen binding and recalculates text bounds.");
+            step("text-normal", "Return from fullscreen through the native key", () -> key("F11"),
+                    () -> !mc.getWindow().isFullscreen() && mc.getWindow().getScreenWidth() == 1400
+                            && mc.getWindow().getScreenHeight() == 900 && expanded() && statusReadable(), null,
+                    "Original window size restored before the compact resize check.");
             step("text-compact", "Recalculate the open guide at compact scale", () -> resize(1000, 750, 3),
                     () -> expanded() && guideReady() && mc.getWindow().getGuiScale() == 3 && statusReadable(),
                     "text-07-compact-wrapped-footer", "Bounded footer wrapping plus a visible Details control; native slots are not moved by IIM.");
@@ -232,11 +239,15 @@ public final class PackagedVisualClient {
         Rect area = (Rect) read(panel(), "statusTextBounds");
         List<?> lines = (List<?>) read(panel(), "statusVisible");
         if (area.height() == 0 || lines.isEmpty()) return false;
+        Rect details = (Rect) read(panel(), "statusDetailsBounds");
+        // A resize changes screen/plan geometry before the next rendered footer.
+        // Wait for that frame; persistent out-of-bounds geometry still times out.
+        if (area.right() > bounds().right() || area.bottom() > bounds().bottom()
+                || details.right() > bounds().right() || details.bottom() > bounds().bottom()) return false;
         require(!lines.isEmpty() && lines.size() <= 2 && area.height() >= lines.size() * mc.font.lineHeight,
                 "Footer rows exceed their reserved height");
         for (Object line : lines) require(mc.font.width((net.minecraft.util.FormattedCharSequence) line) <= area.width(),
                 "A visible footer line exceeds its reserved width");
-        Rect details = (Rect) read(panel(), "statusDetailsBounds");
         require(!area.intersects(details) && bounds().contains(details.x(), details.y())
                 && details.right() <= bounds().right() && details.bottom() <= bounds().bottom(), "Details control overlaps the footer text or viewport");
         return true;

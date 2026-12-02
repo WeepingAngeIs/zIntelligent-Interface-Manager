@@ -40,6 +40,11 @@ neoForge {
             programArguments = ['--username', 'IIMPackagedDemo', '--width', '1400', '--height', '900',
                                 '--quickPlayMultiplayer', '127.0.0.1:25565']
             jvmArgument '-Xmx4G'
+            if (providers.gradleProperty('packagedGroups').getOrElse('all') == 'focus') {
+                systemProperty 'mixin.debug.export', 'true'
+                systemProperty 'mixin.debug.export.filter', 'net.minecraft.client.KeyboardHandler'
+                systemProperty 'mixin.debug.export.decompile', 'false'
+            }
         }
         configureEach {
             systemProperty 'iim.packagedTest', 'true'

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import zipfile
 
 if os.environ.get('GITHUB_ACTIONS') != 'true':
@@ -110,6 +111,23 @@ if focus.get('prior_build_run'):
         'artifact': focus['prior_build_evidence_artifact'], 'screenshots': [],
     })
 
+for partial in focus.get('partial_runs', []):
+    source = Path('build/reused-focus-partial-' + str(partial['run']))
+    destination = root / ('partial-focus-' + str(partial['run']))
+    copy_reports(source / 'packaged', destination / 'packaged')
+    if (source / 'manifest.json').is_file():
+        shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
+
+# Export only handler call names for input-order diagnostics. The temporary
+# Minecraft class/decompilation is never copied into an artifact.
+keyboard_class = Path('packaged-verification/run-client/.mixin.out/class/net/minecraft/client/KeyboardHandler.class')
+if keyboard_class.is_file():
+    inspected = subprocess.run(['javap', '-p', '-c', str(keyboard_class)], capture_output=True, text=True)
+    callbacks = [line.strip().split('//', 1)[-1].strip() for line in inspected.stdout.splitlines()
+                 if 'invoke' in line and '//' in line and ('handler$' in line or 'iim$owned' in line)]
+    write(current / 'keyboard-handler-order.json', {'scope': 'Read-only transformed handler symbol order; no Minecraft bytecode included',
+          'actions_run': run, 'candidate_sha256': pin.get('sha256'), 'callbacks': callbacks})
+
 probe = read(current / 'packaged-manifest.json')
 server = read(current / 'server-fixture.json')
 identities = {side: read(current / f'runtime-identity-{side}.json') for side in ('client', 'server')}
@@ -155,7 +173,7 @@ for row in probe.get('captures', []):
     succeeded = verified and row.get('failure_evidence') is False and any(
         result.get('step') == row.get('scenario') and result.get('status') == 'passed' for result in results)
     captures.append({'path': 'packaged/' + name, 'original_verified': verified, 'successful': succeeded, **row})
-expected = 5 if focus.get('phase') == 'baseline' else 8
+expected = 5 if focus.get('phase') == 'baseline' else 9
 check('original_captures', len([row for row in captures if row['successful']]) == expected
       and len({row['file'] for row in captures}) == len(captures), f'Expected {expected} successful original images.')
 for step in ('INPUTS', 'COMPILE', 'VISUAL'):

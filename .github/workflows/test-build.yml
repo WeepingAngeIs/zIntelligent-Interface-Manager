@@ -332,6 +332,8 @@ jobs:
               download(focus['focus_baseline_run'], focus['focus_baseline_artifact'], 'build/reused-focus-baseline')
           if focus.get('prior_build_run'):
               download(focus['prior_build_run'], focus['prior_build_evidence_artifact'], 'build/reused-focus-build-failure')
+          for partial in focus.get('partial_runs', []):
+              download(partial['run'], partial['artifact'], 'build/reused-focus-partial-' + str(partial['run']))
           PY
           mkdir -p build/evidence/packaged
           java -version 2> build/evidence/packaged/java-version.txt
