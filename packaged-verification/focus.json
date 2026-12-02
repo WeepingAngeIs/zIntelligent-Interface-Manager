@@ -1,7 +1,7 @@
 {
   "phase": "candidate",
   "candidate_source": "pinned",
-  "groups": "search-input",
+  "groups": "fill-recovery",
   "baseline_commit": "ad52b5bf45717fd62bcd06cd3353a6d0945defd3",
   "green_run": 46813246044,
   "green_jar_artifact": "IIM-tested-packaged-46813246044",
@@ -31,5 +31,12 @@
     "candidate_sha256": "b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a",
     "result": "passed; 25 steps; 4 original captures; do not repeat without a concrete new cause"
   },
-  "scope": "Rapid query replacement, clipboard/edit shortcuts and warm search measurements in the exact approved Storage/EMI fixture; original candidate preserved; no repeat of focus, Details, Protein or fill checks"
+  "reused_search": {
+    "run": 46848337901,
+    "artifact": "IIM-focus-evidence-107051647ca235c1bd5c5cab9cd803618f4088ee",
+    "production_commit": "10b12be90d0bf7525a3990948fb8b8b7e136bb0a",
+    "sha256": "b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a"
+  },
+  "scope": "Uncovered compact native crafting cursor refusal and same-menu retry with exact approved Storage/EMI dependencies loaded; unchanged candidate; previous nominal fill, Protein, focus, text and search evidence reused"
 }
+

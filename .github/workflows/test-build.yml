@@ -95,7 +95,7 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'core={str(core).lower()}\npackaged={str(packaged).lower()}\nfocus={str(focus).lower()}\nfocus_build={str(focus_build).lower()}\n')
               output.write(f'focus_groups={focus_groups}\n')
-          print(f'Core={core}; packaged={packaged}; focus={focus}; focus build={focus_build}. Focus excludes Protein and fill execution.')
+          print(f'Core={core}; packaged={packaged}; focus={focus}; focus build={focus_build}; groups={focus_groups}. Only fill-recovery permits its new refusal/retry path; other focus scopes exclude fill.')
           PY
 
   test-build:
@@ -353,6 +353,9 @@ jobs:
           if focus.get('reused_latest'):
               prior = focus['reused_latest']
               download(prior['run'], prior['artifact'], 'build/reused-latest-passing')
+          if focus.get('reused_search'):
+              prior = focus['reused_search']
+              download(prior['run'], prior['artifact'], 'build/reused-search-passing')
           PY
           mkdir -p build/evidence/packaged
           java -version 2> build/evidence/packaged/java-version.txt
@@ -391,3 +394,4 @@ jobs:
           path: packaged-verification/inputs/candidate/
           if-no-files-found: error
           retention-days: 7
+

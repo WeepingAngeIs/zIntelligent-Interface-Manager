@@ -96,6 +96,14 @@ These small-sample measurements describe this 30 FPS software-rendered public fi
 
 All four original captures were visually reviewed: `search-01-normal-latest-query.png`, `search-02-normal-no-results.png`, `search-03-compact-cut-empty-catalog.png`, and `search-04-compact-paste-and-edit.png`. The single [IIM-focus-evidence-107051647ca235c1bd5c5cab9cd803618f4088ee artifact](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46848337901/artifacts/15588026844) contains these four images plus 60 reused originals, preserving original run/JAR identities and historical failure classifications. [IIM-focus-tested-46848337901](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46848337901/artifacts/15588005938) contains the unchanged tested JAR and current verification manifest. This completed check should not be rerun without a concrete new gap or regression cause.
 
+### Cursor-held fill refusal and recovery continuation
+
+The `fill-recovery` scope adds the previously unverified player-facing recovery after a cursor-held fill refusal. The existing headless rejection check and ordinary successful fill remain preserved. This continuation uses the exact pinned production JAR at 1000 x 750 / GUI scale 3, with the same approved Storage, EMI/JEI and Cobblemon dependencies. Its new interaction is in the real vanilla crafting table; it does not claim automatic filling for Storage.
+
+The player picks up the original sixteen-log stack with a physical native slot click, opens IIM, selects the active oak-planks recipe and clicks the actual rendered Fill control. The complete server cursor-refusal feedback must be visible. Both client observations and an independent server check require the original menu, all sixteen logs still on the cursor, empty grid/result, and unchanged item/component totals. Closing IIM and physically clicking the original slot must restore the original inventory. Reopening and retrying Fill in that same menu must move exactly one existing log, leave fifteen in inventory and leave the native four-plank result untaken.
+
+The fixture does not grant ingredients, clear the cursor, write inventory after initial preparation, or invoke the production fill method directly. Its native input and observation records distinguish the failed request, physical recovery and successful retry. The existing focus, Details, rapid-search and Protein scenarios are not rerun. Earlier evidence retains its exact original identities, including the rapid-search captures under `reused-search-107051647ca2/`. This section defines the additional check; the emitted run manifest determines its outcome.
+
 ## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.
@@ -103,3 +111,4 @@ This is a public, pinned integration fixture, not the complete Cobblemon Unyield
 EMI's development fixture reports duplicate recipe/untranslated-tag warnings and a post-JEI-teardown tooltip error. These logs remain visible; targeted interaction success is not an error-free parity claim. The focused continuation exercises specific pre-focused editor and R/U/G paths; it does not establish isolation for every custom shortcut, overlay or input device.
 
 No release, deployment, live/Windows TEST installation, local game/build, paid runner or default-branch merge is part of this work.
+

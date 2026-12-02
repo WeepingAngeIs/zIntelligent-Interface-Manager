@@ -122,7 +122,7 @@ for partial in focus.get('partial_runs', []):
         shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
 
 focus_reuse = {}
-if scope in {'text-only', 'search-input'}:
+if scope in {'text-only', 'search-input', 'fill-recovery'}:
     prior = focus.get('reused_focus', {})
     source = Path('build/reused-focus-green')
     prior_manifest = read(source / 'manifest.json')
@@ -156,7 +156,7 @@ if scope in {'text-only', 'search-input'}:
     write(root / 'reused-focus-comparison.json', focus_reuse)
 
 latest_reuse = {}
-if scope == 'search-input':
+if scope in {'search-input', 'fill-recovery'}:
     prior = focus.get('reused_latest', {})
     source = Path('build/reused-latest-passing')
     prior_manifest = read(source / 'manifest.json')
@@ -171,6 +171,22 @@ if scope == 'search-input':
         shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
     latest_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'), 'same_exact_candidate': True,
                     'directory': destination.name, 'scope': 'Passing complete-notice refresh/resize evidence reused unchanged; no Details scenario repeated.'}
+
+search_reuse = {}
+if scope == 'fill-recovery':
+    prior = focus.get('reused_search', {})
+    source = Path('build/reused-search-passing')
+    prior_manifest = read(source / 'manifest.json')
+    prior_run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{prior.get('run')}"
+    check('passing_search_evidence_preserved', prior_manifest.get('batch_status') == 'passed'
+          and prior_manifest.get('candidate', {}).get('sha256') == prior.get('sha256') == pin.get('sha256')
+          and prior_manifest.get('actions_run') == prior_run and prior_manifest.get('current_scenario_selection') == 'search-input')
+    destination = root / 'reused-search-107051647ca2'
+    copy_reports(source / 'packaged', destination / 'packaged')
+    if (source / 'manifest.json').is_file():
+        shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
+    search_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'), 'same_exact_candidate': True,
+                    'directory': destination.name, 'scope': 'Passing rapid-input, clipboard and warm search measurements reused unchanged; no search sequence repeated.'}
 
 # Export only handler call names for input-order diagnostics. The temporary
 # Minecraft class/decompilation is never copied into an artifact.
@@ -194,20 +210,35 @@ check('client_probe_identity', probe.get('candidate_sha256') == pin.get('sha256'
       and probe.get('production_commit') == pin.get('production_commit')
       and probe.get('harness_commit') == commit and probe.get('actions_run') == run
       and probe.get('unchanged_production_jar_verified') is True)
-check('focused_scope_only', probe.get('scenario_selection') == scope
-      and probe.get('focus_phase') == focus.get('phase') and probe.get('protein_and_fill_executed') is False
-      and server.get('required_scope') == scope and server.get('required_checks') == ['storage'])
 flags = server.get('tested_flags', {})
-check('no_repeated_protein_or_fill_checks', flags.get('fill') is False and flags.get('brew') is False
-      and flags.get('sources') is False and all(server.get('check_outcomes', {}).get(name) == 'not_executed'
-                                             for name in ('fill', 'brew', 'sources')))
-check('storage_inventory_conserved', flags.get('storage') is True and server.get('status', {}).get('finished') is True
-      and server.get('overall_failed') is False and not server.get('failures'))
+if scope == 'fill-recovery':
+    check('focused_recovery_scope_only', probe.get('scenario_selection') == scope
+          and probe.get('focus_phase') == focus.get('phase') and probe.get('protein_executed') is False
+          and probe.get('recipe_fill_executed') is True and server.get('required_scope') == scope
+          and server.get('required_checks') == ['cursor_refusal', 'fill'])
+    check('no_unrelated_scenarios_repeated', flags.get('storage') is False and flags.get('brew') is False
+          and flags.get('sources') is False and all(server.get('check_outcomes', {}).get(name) == 'not_executed'
+                                                 for name in ('storage', 'brew', 'sources')))
+    recovery = server.get('fill_recovery', {})
+    check('server_refusal_and_same_menu_recovery', flags.get('cursor_refusal') is True and flags.get('fill') is True
+          and recovery.get('cursor_refusal_verified') is True and recovery.get('same_menu_retry_verified') is True
+          and recovery.get('original_menu_id') == recovery.get('current_menu_id')
+          and server.get('status', {}).get('finished') is True and server.get('overall_failed') is False and not server.get('failures'))
+else:
+    check('focused_scope_only', probe.get('scenario_selection') == scope
+          and probe.get('focus_phase') == focus.get('phase') and probe.get('protein_and_fill_executed') is False
+          and server.get('required_scope') == scope and server.get('required_checks') == ['storage'])
+    check('no_repeated_protein_or_fill_checks', flags.get('fill') is False and flags.get('brew') is False
+          and flags.get('sources') is False and all(server.get('check_outcomes', {}).get(name) == 'not_executed'
+                                                 for name in ('fill', 'brew', 'sources')))
+    check('storage_inventory_conserved', flags.get('storage') is True and server.get('status', {}).get('finished') is True
+          and server.get('overall_failed') is False and not server.get('failures'))
 results = probe.get('scenario_results', [])
-groups = ({'bootstrap', 'search-input', 'server-summary'} if scope == 'search-input'
+groups = ({'bootstrap', 'fill-recovery', 'server-summary'} if scope == 'fill-recovery'
+          else {'bootstrap', 'search-input', 'server-summary'} if scope == 'search-input'
           else {'bootstrap', 'text-snapshot', 'server-summary'} if scope == 'text-only'
           else {'bootstrap', 'focus-storage', 'focus-emi', 'focus-shortcuts', 'server-summary'})
-if focus.get('phase') == 'candidate' and scope not in {'text-only', 'search-input'}:
+if focus.get('phase') == 'candidate' and scope not in {'text-only', 'search-input', 'fill-recovery'}:
     groups |= {'text-normal', 'text-compact'}
 check('complete_focused_scenarios', probe.get('status') == 'passed' and not probe.get('failures')
       and not probe.get('pending_scenarios') and {row.get('group') for row in results} == groups
@@ -229,7 +260,7 @@ for row in probe.get('captures', []):
     succeeded = verified and row.get('failure_evidence') is False and any(
         result.get('step') == row.get('scenario') and result.get('status') == 'passed' for result in results)
     captures.append({'path': 'packaged/' + name, 'original_verified': verified, 'successful': succeeded, **row})
-expected = 4 if scope == 'search-input' else 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
+expected = 4 if scope in {'search-input', 'fill-recovery'} else 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
 check('original_captures', len([row for row in captures if row['successful']]) == expected
       and len({row['file'] for row in captures}) == len(captures), f'Expected {expected} successful original images.')
 if scope == 'text-only':
@@ -255,6 +286,28 @@ if scope == 'search-input':
     check('performance_report_identity', measurements.get('candidate_sha256') == pin.get('sha256')
           and measurements.get('production_commit') == pin.get('production_commit')
           and measurements.get('harness_commit') == commit and measurements.get('actions_run') == run)
+if scope == 'fill-recovery':
+    recovery = probe.get('fill_recovery', {})
+    observations = recovery.get('observations', {})
+    held, refused, restored, retry, native = [observations.get(name, {}) for name in ('held', 'refused', 'restored', 'retry', 'native-result')]
+    clicks = recovery.get('fill_clicks', [])
+    check('actual_refusal_button_path', len(clicks) == 2 and [row.get('phase') for row in clicks] == ['occupied-cursor', 'cursor-cleared-retry']
+          and [row.get('cursor_count') for row in clicks] == [16, 0]
+          and all(row.get('recipe_id') == 'minecraft:oak_planks' and row.get('input') == 'physical native mouse click' for row in clicks))
+    check('cursor_refusal_feedback_and_conservation', held.get('cursor_count') == 16 and refused.get('cursor_count') == 16
+          and refused.get('feedback') == 'Put down the item on your cursor before filling.'
+          and refused.get('grid_and_output_empty') is True and refused.get('inventory_logs') == 0 and refused.get('inventory_planks') == 64)
+    check('physical_restore_then_validated_retry', restored.get('cursor_count') == 0 and restored.get('inventory_logs') == 16
+          and restored.get('grid_and_output_empty') is True and retry.get('cursor_count') == 0
+          and retry.get('inventory_logs') == 15 and retry.get('grid_logs') == 1 and retry.get('inventory_planks') == 64
+          and retry.get('output_item') == 'minecraft:oak_planks' and retry.get('output_count') == 4
+          and native.get('output_count') == 4 and native.get('iim_expanded') is False)
+    check('native_context_retained_during_recovery', set(observations) == {'held', 'refused', 'restored', 'retry', 'native-result'}
+          and len({row.get('menu_id') for row in observations.values()}) == 1
+          and all(row.get('same_original_screen') is True and row.get('same_original_menu') is True
+                  and row.get('emi_query') == '' and row.get('gui_scale') == 3 for row in observations.values()))
+    check('recovery_not_simulated_or_storage_fill_claim', recovery.get('fixture_command_inventory_writes_after_prepare') is False
+          and recovery.get('production_fill_method_called_directly_by_probe') is False and recovery.get('storage_ui_executed') is False)
 for step in ('INPUTS', 'COMPILE', 'VISUAL'):
     check('hosted_' + step.lower(), os.environ.get('IIM_' + step + '_OUTCOME') == 'success')
 passed = all(check['passed'] for check in checks) and not diagnostics
@@ -262,12 +315,14 @@ manifest = {
     'format': 1, 'batch_status': 'passed' if passed else 'failed_or_incomplete',
     'verification_commit': commit, 'actions_run': run, 'artifact_name': 'IIM-focus-evidence-' + commit,
     'candidate': pin, 'phase': focus.get('phase'), 'scope': focus.get('scope'),
-    'current_scenario_selection': scope, 'reused_focus': focus_reuse, 'reused_latest': latest_reuse,
+    'current_scenario_selection': scope, 'reused_focus': focus_reuse, 'reused_latest': latest_reuse, 'reused_search': search_reuse,
     'current_original_captures': captures, 'validation_checks': checks, 'collection_diagnostics': diagnostics,
     'reused_green': {'directory': green_dir.name, 'run': green_run, 'sha256': green_sha,
                     'original_metadata_preserved': True, 'logic_comparison': class_comparison,
                     'earlier_ui_results_are_not_new_candidate_results': True},
-    'headless_checks_executed_this_run': False, 'protein_or_recipe_fill_executed_this_run': False,
+    'headless_checks_executed_this_run': False, 'protein_or_recipe_fill_executed_this_run': scope == 'fill-recovery',
+    'protein_executed_this_run': False, 'recipe_fill_executed_this_run': scope == 'fill-recovery',
+    'recipe_fill_execution_scope': 'New occupied-cursor refusal and same-menu retry only' if scope == 'fill-recovery' else 'none',
     'full_pack_verified': False, 'private_inputs_or_existing_player_data_used': False,
     'third_party_jars_in_evidence': False,
 }
@@ -281,8 +336,10 @@ write(candidate_dir / 'FOCUS_VERIFICATION.json', manifest | {'current_original_c
     "This is a disposable exact public Storage/EMI/JEI/Cobblemon fixture launched with ModDev and a separate test probe; IIM loads only from its packaged JAR. "
     "Earlier green results remain in `reused-green-ad52b5bf4571/` with their original run and JAR identities. "
     "The nonclient production class comparison supports reuse of unchanged logic; it does not relabel historical UI captures as a new candidate pass. "
-    "Protein brewing and recipe filling were not repeated. No current headless test screenshots exist because no headless suite ran. "
+    "Protein brewing and the ordinary fill baseline were not repeated; fill-recovery executes only its new cursor refusal and same-menu retry. "
+    "No current headless test screenshots exist because no headless suite ran. "
     "This fixture does not establish full-pack parity, private live profile byte identity, or viewer cutover.\n")
 print(json.dumps({'status': manifest['batch_status'], 'checks': checks, 'diagnostics': diagnostics}, indent=2))
 if not passed:
     raise SystemExit(1)
+

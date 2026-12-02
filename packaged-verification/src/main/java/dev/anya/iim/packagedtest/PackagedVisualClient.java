@@ -65,6 +65,7 @@ public final class PackagedVisualClient {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String STORAGE_SCREEN = "dev.anya.storage.Client$Screen";
     private static final String PROTEIN_RECIPE = "cobblemon:brewing_stand/protein_in_brewing_stand";
+    private static final String CURSOR_REFUSAL = "Put down the item on your cursor before filling.";
     private static final String PRIOR_PACKAGED_RUN = "https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46809789741";
     private final Minecraft mc = Minecraft.getInstance();
     private final Path output = Path.of(System.getProperty("iim.packaged.output", "build/evidence/packaged")).toAbsolutePath();
@@ -72,9 +73,10 @@ public final class PackagedVisualClient {
     private final boolean guideOnly = selectedGroups.equals("guide-only");
     private final boolean textOnly = selectedGroups.equals("text-only");
     private final boolean searchInputOnly = selectedGroups.equals("search-input");
+    private final boolean fillRecoveryOnly = selectedGroups.equals("fill-recovery");
     private final boolean focusOnly = selectedGroups.equals("focus") || textOnly || searchInputOnly;
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = fillRecoveryOnly || searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
     private String snapshotNotice = "", snapshotText = "";
     private long snapshotRevision, snapshotStarted;
     private final long launched = System.nanoTime();
@@ -107,6 +109,11 @@ public final class PackagedVisualClient {
     private boolean searchSampleActive, searchSampleRecorded;
     private String searchSampleLabel = "", searchSampleKind = "", searchExpectedQuery = "", searchExpectedItem = "";
     private int searchExpectedCount;
+    private int recoverySlot = -1;
+    private String recoveryInventoryBefore = "", recoveryHeldInventory = "";
+    private ItemStack recoveryHeldStack = ItemStack.EMPTY;
+    private final Map<String, Map<String, Object>> recoveryObservations = new LinkedHashMap<>();
+    private final List<Map<String, Object>> recoveryClicks = new ArrayList<>();
 
     private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
     private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
@@ -116,7 +123,7 @@ public final class PackagedVisualClient {
     public PackagedVisualClient(IEventBus ignored) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
                 "The packaged client probe is restricted to its explicit free hosted fixture");
-        require(selectedGroups.equals("all") || guideOnly || focusOnly, "Unknown packaged scenario selection: " + selectedGroups);
+        require(selectedGroups.equals("all") || guideOnly || focusOnly || fillRecoveryOnly, "Unknown packaged scenario selection: " + selectedGroups);
         try { Files.createDirectories(output); } catch (Exception error) { throw new IllegalStateException(error); }
         PackagedFixtures.setStatusReceiver(value -> {
             serverStatus = value; serverSequence++;
@@ -128,9 +135,136 @@ public final class PackagedVisualClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
                 initializations.merge(event.getScreen(), 1, Integer::sum));
-        if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
+        if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
         if (guideOnly) steps.removeIf(step -> !List.of("bootstrap", "item-guide", "server-summary").contains(step.group()));
         manifest();
+    }
+
+    private void fillRecoveryScenarios() {
+        step("bootstrap", "Prepare only the cursor-refusal recovery fixture", () -> { resize(1000, 750, 3); command("prepare"); },
+                () -> serverAt("prepared") && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+                "Unchanged packaged IIM and exact approved Storage/EMI dependencies. This is a new compact native crafting recovery path, not Storage crafting support.", 120_000);
+        step("bootstrap", "Allow startup notifications to finish", () -> quietStarted = System.nanoTime(),
+                () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null, "Existing focus, search and Protein checks are reused.");
+        step("fill-recovery", "Open the single native crafting menu", () -> command("craft"),
+                () -> mc.screen instanceof CraftingScreen && session() != null && !expanded() && carriedEmpty() && nativeGridEmpty(),
+                null, "The server opens the real crafting block once; recovery must keep this same screen and menu.");
+        step("fill-recovery", "Keep the actual EMI overlay populated", () -> edit(emiSearchBounds(), ""),
+                () -> emiSearchText().isEmpty() && !emiSearchFocused(), null, "The loaded EMI overlay remains active beneath IIM.");
+        step("fill-recovery", "Pick up the original ingredient stack normally", () -> {
+            retainGuideContext(); recoveryInventoryBefore = inventorySnapshot();
+            for (int i = 0; i < mc.player.containerMenu.slots.size(); i++) {
+                var slot = mc.player.containerMenu.getSlot(i);
+                if (slot.container == mc.player.getInventory() && stackId(slot.getItem()).equals("minecraft:oak_log")) {
+                    recoverySlot = i; break;
+                }
+            }
+            require(recoverySlot >= 0 && slotIs(recoverySlot, "minecraft:oak_log", 16), "The original sixteen-log slot is unavailable");
+            clickNativeSlot(recoverySlot);
+        }, () -> {
+            if (!carried("minecraft:oak_log", 16) || inventoryCount("minecraft:oak_log") != 0 || !nativeGridEmpty()) return false;
+            if (recoveryHeldInventory.isEmpty()) {
+                recoveryHeldInventory = inventorySnapshot(); recoveryHeldStack = mc.player.containerMenu.getCarried().copy();
+                recordRecovery("held");
+            }
+            return recoveryCursorIntact();
+        }, "recovery-01-native-held-ingredient", "Actual native click puts the existing stack on the cursor; no fixture inventory write occurs.");
+        step("fill-recovery", "Open IIM with the released mouse and occupied cursor", this::altR,
+                () -> expanded() && separate() && recoveryCursorIntact(), null, "Use the production Alt+R entry point with the original cursor stack retained.");
+        step("fill-recovery", "Find the active oak-planks recipe through search", () -> searchIim("minecraft:oak_planks"),
+                () -> match("minecraft:oak_planks") >= 0 && recoveryCursorIntact(), null, "The item lookup is actual player input, not a direct fill invocation.");
+        step("fill-recovery", "Select the real crafting result", () -> select("minecraft:oak_planks"),
+                () -> selected("minecraft:oak_planks") && recipeIndex("minecraft:oak_planks") >= 0 && recoveryCursorIntact(), null,
+                "The recipe comes from the active server catalog.");
+        step("fill-recovery", "Choose the exact unlocked recipe", () -> chooseRecipe("minecraft:oak_planks"),
+                () -> currentRecipeIs("minecraft:oak_planks") && recoveryCursorIntact(), null, "Exact recipe identity is checked before either fill click.");
+        step("fill-recovery", "Click Fill and read the server cursor refusal", () -> clickRecoveryFill("occupied-cursor"),
+                () -> {
+                    if (!ClientCatalog.INSTANCE.feedback().equals(CURSOR_REFUSAL) || !recoveryCursorIntact() || !statusReadable()) return false;
+                    recordRecovery("refused"); return true;
+                }, "recovery-02-server-cursor-refusal",
+                "The complete server response must be visible; cursor, inventory, empty grid and output remain unchanged.");
+        step("fill-recovery", "Confirm refused state independently on the server", () -> command("verify_cursor_refusal"),
+                () -> replyAfterCommand() && recoveryCursorIntact(), null, "The server compares all original item/component totals and the original menu ID.");
+        step("fill-recovery", "Return to the original native slot", this::altR,
+                () -> !expanded() && recoveryCursorIntact(), null, "Closing IIM must preserve the held stack and the native slot hitboxes.");
+        step("fill-recovery", "Put down the held stack with a normal click", () -> clickNativeSlot(recoverySlot),
+                () -> {
+                    if (!carriedEmpty() || !nativeGridEmpty() || !inventorySnapshot().equals(recoveryInventoryBefore)) return false;
+                    recordRecovery("restored"); return true;
+                }, null, "The player's click restores the original inventory exactly; the fixture does not clear the cursor or grant ingredients.");
+        step("fill-recovery", "Reopen the same recipe in the same menu", this::altR,
+                () -> expanded() && separate() && currentRecipeIs("minecraft:oak_planks") && carriedEmpty() && nativeGridEmpty(),
+                null, "The selected recipe and original native menu survive the recovery round trip.");
+        step("fill-recovery", "Retry Fill after returning the cursor stack", () -> clickRecoveryFill("cursor-cleared-retry"),
+                () -> {
+                    if (!recoveredFillReady() || !ClientCatalog.INSTANCE.feedback().equals("Ingredients placed. Check the normal result before crafting.")
+                            || !statusReadable()) return false;
+                    recordRecovery("retry"); return true;
+                }, "recovery-03-successful-retry", "The new retry follows the actual refusal: one existing log moves through normal server validation and output remains untaken.");
+        step("fill-recovery", "Reveal the recovered native grid and output", this::altR,
+                () -> {
+                    if (expanded() || !recoveredFillReady()) return false;
+                    recordRecovery("native-result"); return true;
+                }, "recovery-04-native-filled-grid", "Original native menu, one log in the grid, fifteen in inventory, four output planks not taken.");
+        step("server-summary", "Verify the same-menu recovery on the server", () -> command("verify_fill"),
+                () -> replyAfterCommand() && serverStatus.fill(), null, "The server requires its earlier cursor-refusal check and exact input/component conservation.");
+        step("server-summary", "Finish only the cursor-recovery scope", () -> command("finish"),
+                () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+                "No ordinary fill baseline, Protein, source, previous focus/text/search or headless scenario is repeated.");
+    }
+
+    private boolean nativeGridEmpty() {
+        if (mc.player == null || !(mc.player.containerMenu instanceof net.minecraft.world.inventory.CraftingMenu)) return false;
+        for (int i = 0; i <= 9; i++) if (!mc.player.containerMenu.getSlot(i).getItem().isEmpty()) return false;
+        return true;
+    }
+
+    private boolean recoveryCursorIntact() {
+        guideContextIntact();
+        require(carried("minecraft:oak_log", 16) && ItemStack.isSameItemSameComponents(recoveryHeldStack, mc.player.containerMenu.getCarried()),
+                "The held original stack changed while IIM owned input");
+        require(inventorySnapshot().equals(recoveryHeldInventory) && nativeGridEmpty(), "The refused-fill path mutated inventory/grid/output");
+        return true;
+    }
+
+    private boolean recoveredFillReady() {
+        guideContextIntact();
+        return carriedEmpty() && slotIs(0, "minecraft:oak_planks", 4) && gridCount("minecraft:oak_log") == 1
+                && inventoryCount("minecraft:oak_log") == 15 && inventoryCount("minecraft:oak_planks") == 64;
+    }
+
+    private void clickRecoveryFill(String phase) {
+        guideContextIntact();
+        require(expanded() && currentRecipeIs("minecraft:oak_planks") && currentRecipe().transferable(), "The active native recipe is not displayed");
+        for (Object hit : (List<?>) read(panel(), "hits")) if (((String) read(hit, "tooltip")).startsWith("Server-validated fill.")) {
+            Rect box = (Rect) read(hit, "box");
+            recoveryClicks.add(Map.of("phase", phase, "rendered_hitbox", box, "menu_id", mc.player.containerMenu.containerId,
+                    "recipe_id", currentRecipe().id().toString(), "cursor_count", mc.player.containerMenu.getCarried().getCount(),
+                    "emi_query", emiSearchText(), "input", "physical native mouse click"));
+            click(box); return;
+        }
+        throw new IllegalStateException("The rendered server-validated Fill control is missing");
+    }
+
+    private void recordRecovery(String stage) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("stage", stage); row.put("menu_id", mc.player.containerMenu.containerId);
+        row.put("screen_class", mc.screen.getClass().getName()); row.put("same_original_screen", mc.screen == retainedGuide.screen());
+        row.put("same_original_menu", mc.player.containerMenu == retainedGuide.menu());
+        row.put("cursor_item", stackId(mc.player.containerMenu.getCarried())); row.put("cursor_count", mc.player.containerMenu.getCarried().getCount());
+        row.put("inventory_logs", inventoryCount("minecraft:oak_log")); row.put("inventory_planks", inventoryCount("minecraft:oak_planks"));
+        row.put("grid_logs", gridCount("minecraft:oak_log")); row.put("grid_and_output_empty", nativeGridEmpty());
+        row.put("output_item", stackId(mc.player.containerMenu.getSlot(0).getItem())); row.put("output_count", mc.player.containerMenu.getSlot(0).getItem().getCount());
+        row.put("feedback", ClientCatalog.INSTANCE.feedback()); row.put("emi_query", emiSearchText());
+        row.put("gui_scale", mc.getWindow().getGuiScale()); row.put("iim_expanded", expanded());
+        recoveryObservations.putIfAbsent(stage, row);
+    }
+
+    private Map<String, Object> recoveryEvidence() {
+        return Map.of("scope", "Actual compact native crafting cursor refusal and same-menu retry with the approved Storage/EMI dependencies loaded",
+                "observations", recoveryObservations, "fill_clicks", recoveryClicks, "storage_ui_executed", false,
+                "fixture_command_inventory_writes_after_prepare", false, "production_fill_method_called_directly_by_probe", false);
     }
 
     private void searchInputScenarios() {
@@ -698,6 +832,7 @@ public final class PackagedVisualClient {
             if (stepIndex >= steps.size()) { complete(); return; }
             Step step = steps.get(stepIndex);
             if (step.group().equals("item-guide") && retainedGuide != null) guideContextIntact();
+            if (fillRecoveryOnly && step.group().equals("fill-recovery") && retainedGuide != null) guideContextIntact();
             observeServerFailure(step);
             if (!stepRunning) {
                 stepRunning = true; stepStarted = System.nanoTime(); stableTicks = 0; renderFrames = 0; captureDone = false;
@@ -711,7 +846,10 @@ public final class PackagedVisualClient {
             if (step.ready().getAsBoolean()) stableTicks++; else stableTicks = 0;
             if (stableTicks >= 8) {
                 if (step.capture() == null) stepPassed(); else {
-                    movePointer(2, 2); capturePending = true; renderFrames = 0;
+                    if (fillRecoveryOnly && !expanded() && !carriedEmpty() && mc.screen instanceof AbstractContainerScreen<?> nativeScreen)
+                        movePointer(nativeScreen.getGuiLeft() + 155, nativeScreen.getGuiTop() + 15);
+                    else movePointer(2, 2);
+                    capturePending = true; renderFrames = 0;
                 }
             }
         } catch (Throwable error) {
@@ -831,7 +969,8 @@ public final class PackagedVisualClient {
     private void complete() {
         long successfulCaptures = captures.stream().filter(entry -> !Boolean.TRUE.equals(entry.get("failure_evidence"))).count();
         boolean serverPassed = serverStatus != null && serverStatus.finished() && !serverStatus.failed()
-                && (focusOnly ? serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
+                && (fillRecoveryOnly ? serverStatus.fill() && serverAt("cursor_refusal_verified") && !serverStatus.brew() && !serverStatus.sources()
+                : focusOnly ? serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
                 : serverStatus.sources() && (guideOnly || serverStatus.storage() && serverStatus.fill() && serverStatus.brew()));
         if (successfulCaptures != expectedCaptures || !serverPassed) failures.add(Map.of("group", "completion", "step", "coverage",
                 "reason", "Expected " + expectedCaptures + " successful original captures and the " + selectedGroups
@@ -903,6 +1042,7 @@ public final class PackagedVisualClient {
         awaitedStage = switch (suffix) {
             case "verify_storage" -> "storage_verified";
             case "verify_fill" -> "fill_verified";
+            case "verify_cursor_refusal" -> "cursor_refusal_verified";
             case "verify_brew" -> "brew_verified";
             default -> "";
         };
@@ -1143,7 +1283,7 @@ public final class PackagedVisualClient {
             ui.put("carried_item", stackId(mc.player.containerMenu.getCarried())); ui.put("carried_count", mc.player.containerMenu.getCarried().getCount());
         }
         if (panel() != null) {
-            if (focusOnly) {
+            if (focusOnly || fillRecoveryOnly) {
                 ui.put("iim_editor_focused", iimEditor().isFocused());
                 ui.put("iim_editor_value", iimEditor().getValue());
                 if (!focusBaseline) {
@@ -1198,6 +1338,11 @@ public final class PackagedVisualClient {
         if (textOnly) data.put("text_snapshot", Map.of("original_notice", snapshotNotice, "complete_text", snapshotText,
                 "initial_guide_revision", snapshotRevision, "current_guide_revision", ClientGuide.INSTANCE.revision()));
         if (searchInputOnly) data.put("search_input", searchMetrics());
+        if (fillRecoveryOnly) {
+            data.put("focus_phase", focusBaseline ? "baseline" : "candidate");
+            data.put("protein_executed", false); data.put("recipe_fill_executed", true);
+            data.put("fill_recovery", recoveryEvidence());
+        }
         data.put("current_run_groups", steps.stream().map(Step::group).distinct().toList());
         if (guideOnly) data.put("earlier_evidence_reused", Map.of("actions_run", PRIOR_PACKAGED_RUN,
                 "harness_commit", "26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb", "original_captures", 10,
@@ -1224,6 +1369,7 @@ public final class PackagedVisualClient {
         try {
             Files.writeString(output.resolve("packaged-manifest.json"), JSON.toJson(data), StandardCharsets.UTF_8);
             if (searchInputOnly) Files.writeString(output.resolve("search-input-metrics.json"), JSON.toJson(searchMetrics()), StandardCharsets.UTF_8);
+            if (fillRecoveryOnly) Files.writeString(output.resolve("fill-recovery.json"), JSON.toJson(recoveryEvidence()), StandardCharsets.UTF_8);
         }
         catch (Exception error) { throw new IllegalStateException("Cannot write packaged evidence manifest", error); }
     }
@@ -1266,3 +1412,4 @@ public final class PackagedVisualClient {
     }
     private static final class FatalProbeFailure extends RuntimeException { private FatalProbeFailure(String message) { super(message); } }
 }
+

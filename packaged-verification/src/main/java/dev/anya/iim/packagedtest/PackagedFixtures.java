@@ -81,7 +81,7 @@ public final class PackagedFixtures {
     public PackagedFixtures(IEventBus modBus) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
             "Packaged verification is restricted to the explicitly authorized hosted run");
-        require(groups.equals("all") || groups.equals("guide-only") || focusOnly(), "Unknown packaged verification scope: " + groups);
+        require(groups.equals("all") || groups.equals("guide-only") || focusOnly() || fillRecoveryOnly(), "Unknown packaged verification scope: " + groups);
         verifyRuntimeJar();
         modBus.addListener(this::packs);
         modBus.addListener(this::network);
@@ -123,6 +123,7 @@ public final class PackagedFixtures {
             .then(command("prepare", this::prepare)).then(command("storage", this::storage))
             .then(command("craft", this::craft)).then(command("brewing", this::brewing))
             .then(command("verify_storage", this::verifyStorage)).then(command("verify_fill", this::verifyFill))
+            .then(command("verify_cursor_refusal", this::verifyCursorRefusal))
             .then(command("verify_brew", this::verifyBrew)).then(command("finish", this::finish)));
     }
     private com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> command(String name, Consumer<ServerPlayer> action) {
@@ -134,6 +135,8 @@ public final class PackagedFixtures {
                     "Command is outside the guide-only verification scope: " + name);
                 require(!focusOnly() || List.of("prepare", "storage", "verify_storage", "finish").contains(name),
                     "Focus/text scope must not repeat recipe fill or Protein checks: " + name);
+                require(!fillRecoveryOnly() || List.of("prepare", "craft", "verify_cursor_refusal", "verify_fill", "finish").contains(name),
+                    "Cursor recovery scope permits only its native crafting rejection and same-menu retry: " + name);
                 action.accept(player); return 1;
             }
             catch (RuntimeException error) { fail(player, name, error); return 0; }
@@ -154,7 +157,7 @@ public final class PackagedFixtures {
         // Invoke the actual block's normal placement callback: beta.9 establishes ownership here.
         storageBlock.setPlacedBy(level, STORAGE, level.getBlockState(STORAGE), player, new ItemStack(storageBlock));
         level.setBlock(TABLE, Blocks.CRAFTING_TABLE.defaultBlockState(), 3);
-        if (!focusOnly()) level.setBlock(BREWING, Blocks.BREWING_STAND.defaultBlockState(), 3);
+        if (!limitedInputFixture()) level.setBlock(BREWING, Blocks.BREWING_STAND.defaultBlockState(), 3);
         Container cube = storageContainer(player);
         require(cube.getContainerSize() == 216, "Expected the actual 216-slot UwU Storage Cube");
         cube.clearContent();
@@ -162,7 +165,7 @@ public final class PackagedFixtures {
         cube.setItem(2, new ItemStack(Items.APPLE, 8)); cube.setItem(3, new ItemStack(Items.REDSTONE, 64));
         cube.setItem(4, new ItemStack(Items.BLAZE_POWDER, 4)); cube.setItem(170, new ItemStack(Items.GOLD_INGOT, 9));
         cube.setChanged();
-        if (!focusOnly()) stand(player).clearContent();
+        if (!limitedInputFixture()) stand(player).clearContent();
         player.teleportTo(0.5, 64, -2.5); player.setYRot(0); player.setXRot(8);
         level.setDayTime(6000); level.setWeatherParameters(0, 6000, false, false);
         player.getInventory().clearContent();
@@ -171,7 +174,7 @@ public final class PackagedFixtures {
         player.getInventory().setItem(2, new ItemStack(Items.IRON_INGOT, 16));
         player.getInventory().setItem(3, new ItemStack(Items.STICK, 32));
         player.getInventory().setItem(4, new ItemStack(Items.DIAMOND, 12));
-        if (!focusOnly()) {
+        if (!limitedInputFixture()) {
             player.getInventory().setItem(6, new ItemStack(requiredItem("cobblemon:pp_up")));
             player.getInventory().setItem(7, new ItemStack(requiredItem("cobblemon:kelpsy_berry")));
             player.getInventory().setItem(8, new ItemStack(Items.BLAZE_POWDER));
@@ -179,7 +182,9 @@ public final class PackagedFixtures {
         selectEmptyHand(player);
         player.awardRecipes(List.of(player.server.getRecipeManager().byKey(ResourceLocation.parse("minecraft:oak_planks")).orElseThrow()));
         player.inventoryMenu.broadcastChanges();
-        send(player, "prepared", "Real owned Storage cube, crafting table and empty brewing stand; controlled survival inventory");
+        send(player, "prepared", limitedInputFixture()
+            ? "Real owned Storage cube and native crafting table; controlled survival inventory; no brewing inputs or scenario"
+            : "Real owned Storage cube, crafting table and empty brewing stand; controlled survival inventory");
     }
 
     private void storage(ServerPlayer player) {
@@ -192,12 +197,15 @@ public final class PackagedFixtures {
         send(player, "storage_open", "Actual dev.anya.storage.StoreMenu opened through StorageBlock.useWithoutItem");
     }
     private void craft(ServerPlayer player) {
-        current(player); player.closeContainer();
+        current(player);
+        require(!fillRecoveryOnly() || session.fillBaseline == null, "Cursor recovery must keep its original native menu, not reset the fixture");
+        player.closeContainer();
         session.fillBaseline = inventory(player);
         require(count(session.fillBaseline, Items.OAK_LOG) == 16 && count(session.fillBaseline, Items.OAK_PLANKS) == 64,
             "Native fill requires the unchanged known inventory after Storage checks");
         openBlock(player, TABLE);
         require(player.containerMenu.getClass() == CraftingMenu.class, "Actual vanilla crafting block did not open CraftingMenu");
+        session.fillMenuId = player.containerMenu.containerId;
         send(player, "craft_open", "Real native crafting menu ready; IIM must move an existing log without taking output");
     }
     private void brewing(ServerPlayer player) {
@@ -236,9 +244,29 @@ public final class PackagedFixtures {
         send(player, "storage_verified", "Actual Storage cube and player inventory item/component totals conserved");
         System.out.println("IIM_PACKAGED_STORAGE_SERVER_PASS: actual StoreMenu;216-slot cube; inventory/component totals conserved");
     }
+    private void verifyCursorRefusal(ServerPlayer player) {
+        current(player);
+        require(fillRecoveryOnly() && session.fillBaseline != null && player.containerMenu.getClass() == CraftingMenu.class
+                && player.containerMenu.containerId == session.fillMenuId, "Cursor refusal requires the original native recovery menu");
+        ItemStack cursor = player.containerMenu.getCarried();
+        require(cursor.is(Items.OAK_LOG) && cursor.getCount() == 16
+                && ItemStack.isSameItemSameComponents(cursor, Items.OAK_LOG.getDefaultInstance()),
+            "The refused fill must retain all sixteen original ordinary logs on the cursor");
+        for (int slot = 0; slot <= 9; slot++) require(player.containerMenu.getSlot(slot).getItem().isEmpty(),
+            "Cursor refusal changed native grid or output slot " + slot);
+        List<ItemStack> actual = inventory(player); actual.add(cursor.copy());
+        require(sameTotals(session.fillBaseline, actual) && count(inventory(player), Items.OAK_LOG) == 0
+                && count(inventory(player), Items.OAK_PLANKS) == 64,
+            "Cursor refusal changed original item/component totals");
+        session.cursorRefusal = true;
+        send(player, "cursor_refusal_verified", "Original menu retained; 16 unchanged logs remain on cursor; grid/result empty; item/components conserved");
+        System.out.println("IIM_PACKAGED_CURSOR_REFUSAL_PASS: original native CraftingMenu; cursor=16 oak logs; grid/result empty; totals conserved");
+    }
     private void verifyFill(ServerPlayer player) {
         current(player);
         require(session.fillBaseline != null && player.containerMenu.getClass() == CraftingMenu.class, "Native fill was not prepared in the real table");
+        require(!fillRecoveryOnly() || session.cursorRefusal && player.containerMenu.containerId == session.fillMenuId,
+            "Successful recovery must follow the confirmed cursor refusal in the same native menu");
         require(player.containerMenu.getCarried().isEmpty(), "Native fill left a nonempty cursor");
         List<ItemStack> actual = inventory(player);
         int occupied = 0;
@@ -287,7 +315,7 @@ public final class PackagedFixtures {
             fail(player, "server_watch", new IllegalStateException("The isolated packaged fixture exceeded its eight-minute server watchdog"));
             return;
         }
-        if (!focusOnly() && !session.sourceCheckAttempted && ServerCatalog.isReady(player.server) && ItemGuideService.isReady(player.server)) {
+        if (!limitedInputFixture() && !session.sourceCheckAttempted && ServerCatalog.isReady(player.server) && ItemGuideService.isReady(player.server)) {
             session.sourceCheckAttempted = true;
             try { validateSources(player); }
             catch (RuntimeException error) { fail(player, "source_verification", error); }
@@ -334,7 +362,8 @@ public final class PackagedFixtures {
     }
     private void finish(ServerPlayer player) {
         current(player);
-        boolean requiredPassed = focusOnly() ? session.storage : session.sources && (guideOnly() || session.storage && session.fill && session.brew);
+        boolean requiredPassed = fillRecoveryOnly() ? session.cursorRefusal && session.fill
+            : focusOnly() ? session.storage : session.sources && (guideOnly() || session.storage && session.fill && session.brew);
         if (!requiredPassed) {
             session.failed = true;
             session.failures.add("finish: one or more required server checks did not pass for scope " + groups);
@@ -344,6 +373,7 @@ public final class PackagedFixtures {
             : "Required packaged server checks passed for scope " + groups + "; screenshots remain separate actual client evidence");
         if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: scope=" + groups + " storage=" + session.storage + " fill=" + session.fill
             + " brew=" + session.brew + " sources=" + session.sources + " failures=" + session.failures);
+        else if (fillRecoveryOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-recovery; actual cursor refusal then same-menu native fill; inventory/components conserved; output untaken; no Protein or source checks");
         else if (focusOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=" + groups + "; actual Storage inventory conserved; fill=false brew=false sources=false; earlier green checks reused separately");
         else if (guideOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-only; exact delivered JAR; actual enabled evoker source"
             + " and original disabled Pasture rule; runtime Protein description checked; storage=false fill=false brew=false sources=true");
@@ -352,7 +382,10 @@ public final class PackagedFixtures {
 
     private boolean guideOnly() { return groups.equals("guide-only"); }
     private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only") || groups.equals("search-input"); }
-    private List<String> requiredChecks() { return focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
+    private boolean fillRecoveryOnly() { return groups.equals("fill-recovery"); }
+    private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly(); }
+    private List<String> requiredChecks() { return fillRecoveryOnly() ? List.of("cursor_refusal", "fill")
+        : focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
     private void verifyRuntimeJar() {
         String expected = System.getProperty("iim.packaged.expectedSha256");
@@ -400,12 +433,18 @@ public final class PackagedFixtures {
         report.put("checks", List.copyOf(session.checks)); report.put("failure", session.failure);
         report.put("failures", List.copyOf(session.failures)); report.put("overall_failed", session.failed);
         report.put("required_scope", groups); report.put("required_checks", requiredChecks());
-        report.put("tested_flags", Map.of("storage", session.storage, "fill", session.fill, "brew", session.brew, "sources", session.sources));
+        report.put("tested_flags", Map.of("storage", session.storage, "fill", session.fill, "brew", session.brew, "sources", session.sources,
+            "cursor_refusal", session.cursorRefusal));
         report.put("check_outcomes", Map.of(
-            "storage", guideOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
+            "storage", guideOnly() || fillRecoveryOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
             "fill", guideOnly() || focusOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
-            "brew", guideOnly() || focusOnly() ? "not_executed" : session.brew ? "passed" : "not_passed",
-            "sources", focusOnly() ? "not_executed" : session.sources ? "passed" : "not_passed"));
+            "brew", guideOnly() || limitedInputFixture() ? "not_executed" : session.brew ? "passed" : "not_passed",
+            "sources", limitedInputFixture() ? "not_executed" : session.sources ? "passed" : "not_passed",
+            "cursor_refusal", !fillRecoveryOnly() ? "not_executed" : session.cursorRefusal ? "passed" : "not_passed"));
+        if (fillRecoveryOnly()) report.put("fill_recovery", Map.of("original_menu_id", session.fillMenuId,
+            "current_menu_id", player.containerMenu.containerId, "cursor_refusal_verified", session.cursorRefusal,
+            "same_menu_retry_verified", session.fill && session.cursorRefusal && player.containerMenu.containerId == session.fillMenuId,
+            "storage_ui_executed", false, "fixture_command_inventory_writes_after_prepare", false));
         report.put("reference_scope", "Original November 11 Pasture rule in a fresh hosted world; not a claim about live-pack installation");
         report.put("actual_storage_block", "anyastorage:uwu_cube"); report.put("actual_storage_class", "dev.anya.storage.StoreMenu");
         report.put("brew_inputs_inserted_by_client", session.brewStartedTick >= 0); report.put("headless_results_are_not_screenshots", true);
@@ -486,9 +525,12 @@ public final class PackagedFixtures {
         final List<String> failures = new ArrayList<>();
         List<ItemStack> storageBaseline, fillBaseline, brewBaseline;
         int brewStartedTick = -1;
+        int fillMenuId = -1;
         boolean storageOpened, brewOpened, storage, fill, brew, sources, finished, failed;
+        boolean cursorRefusal;
         boolean sourceCheckAttempted, brewWatchFailed, watchExpired;
         String failure = "";
         Session(ServerPlayer player) { this.player = player.getUUID(); startedTick = player.server.getTickCount(); }
     }
 }
+
