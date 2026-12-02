@@ -188,7 +188,7 @@ public final class PackagedVisualClient {
         step("focus-shortcuts", "Keep uses and guide keys inside IIM", () -> key("u"),
                 () -> focusParentIntact() && bool(panel(), "uses"), null, "Actual U key remains owned by IIM.");
         step("focus-shortcuts", "Show the actual server guide with G", () -> key("g"),
-                () -> focusParentIntact() && guideReady() && emiSearchText().isEmpty(),
+                () -> focusParentIntact() && guideReady() && emiSearchText().isEmpty() && (focusBaseline || statusReadable()),
                 "focus-05-shortcuts-and-normal-footer", "R/U/G keep the native Storage context and populated EMI query intact.");
         if (!focusBaseline) {
             step("text-normal", "Open complete status text with F1", () -> key("F1"),
@@ -231,6 +231,7 @@ public final class PackagedVisualClient {
     private boolean statusReadable() {
         Rect area = (Rect) read(panel(), "statusTextBounds");
         List<?> lines = (List<?>) read(panel(), "statusVisible");
+        if (area.height() == 0 || lines.isEmpty()) return false;
         require(!lines.isEmpty() && lines.size() <= 2 && area.height() >= lines.size() * mc.font.lineHeight,
                 "Footer rows exceed their reserved height");
         for (Object line : lines) require(mc.font.width((net.minecraft.util.FormattedCharSequence) line) <= area.width(),
@@ -244,6 +245,7 @@ public final class PackagedVisualClient {
         if (!bool(panel(), "details")) return false;
         Rect area = (Rect) read(panel(), "detailArea");
         List<?> lines = (List<?>) read(panel(), "detailLines");
+        if (area.height() == 0 || lines.isEmpty()) return false;
         StringBuilder reconstructed = new StringBuilder();
         for (Object value : lines) {
             var line = (net.minecraft.util.FormattedCharSequence) value;
@@ -961,7 +963,8 @@ public final class PackagedVisualClient {
         data.put("failures", List.copyOf(failures)); data.put("server_status_events", List.copyOf(serverEvents));
         data.put("not_verified", List.of("Complete Cobblemon Unyielding overrides/resources and viewer addons", "Private installed profile byte identity",
                 "Universal screen repositioning", "Independent JEI-only overlay mode", "Full-pack startup/rejoin performance",
-                "Universal modal keyboard/character isolation: EMI also hooks before ScreenEvent; tested Alt+R/search paths do not establish every shortcut or pre-focused search case"));
+                focusOnly ? "Custom key mappings and overlay combinations beyond the recorded focused native-search and R/U/G paths"
+                        : "Universal modal keyboard/character isolation: tested Alt+R/search paths do not establish every shortcut or pre-focused search case"));
         data.put("overlays_disabled_for_test", false); data.put("synthetic_screen_used", false);
         data.put("headless_results_are_not_screenshots", true); data.put("recorded_at_utc", Instant.now().toString());
         try { Files.writeString(output.resolve("packaged-manifest.json"), JSON.toJson(data), StandardCharsets.UTF_8); }

@@ -18,6 +18,8 @@ IIM starts collapsed on each newly opened container. Its original branching-card
 | Tab / Ctrl+F | Switch search/grid focus or focus search. |
 | Arrows / Page Up / Page Down / Enter | Navigate the grid and open a keyboard-selected item. |
 | Mouse wheel / footer arrows | Change item, recipe or guide pages. |
+| Details / F1 | Read the full footer status and controls in a scrollable view. |
+| Home / End / Page Up / Page Down in details | Navigate the complete text. Escape/F1 returns to the previous view. |
 | `[]` | Toggle the larger dedicated recipe view and safe docking. |
 | `<>` | Prefer the opposite side, where it fits safely. |
 | `x` / Escape / Alt+R | Collapse and return to the same underlying menu. |
@@ -25,6 +27,10 @@ IIM starts collapsed on each newly opened container. Its original branching-card
 The Item Guide has its own source filter, including `@namespace`, source IDs, recipe/chest/mob kinds, source text and uncertainty labels. It does not assert that an item is unobtainable when the server exposes no known sources. Disabled, permission-denied, loading and unavailable states are distinct. Active guide responses are refreshed periodically and invalidated on recipe changes; the server also invalidates subscribed results on its reload/config change paths.
 
 The item grid renders at most 80 visible icons, never every item model during indexing. A search result footer tooltip reports measured search-compute time and request-to-first-paint time. The runtime log records item-metadata wall time, active capture time and maximum observed slice; it never logs the search query.
+
+The footer reserves two text lines beside its Details button, retaining the established pagination and recipe-fill hitboxes. Long labels and abbreviated footer text use a visible ellipsis. The full server notice remains available in Details without relying on an oversized hover tooltip. Wrapped footer/details lines are cached by content and width and invalidated on resource/language changes; only visible rows are drawn.
+
+A narrow client keyboard hook claims IIM-owned keys at the native screen dispatch boundary and characters before early overlay handlers. This complements the existing ScreenEvent and raw mouse handling without an EMI dependency. The native Storage/EMI editor is left intact, so returning can restore keyboard ownership without replacing the screen. Cancellation clears owned release bookkeeping to avoid leaving a key held. Vanilla global fullscreen/screenshot processing remains before the key hook. The recorded focused fixture establishes the tested paths, not arbitrary custom mappings or all overlay combinations.
 
 The initial item browser indexes each registered item's default stack, not every creative-tab or component/NBT variant. Recipe cards retain the actual server-supplied ingredient/output stacks. Recipes and uses are grouped by registry item ID, so items such as potion variants share an item-level list; inspect the displayed stack tooltips and ingredient notes for the exact variant. Filling still relies on the server's exact ingredient rules.
 

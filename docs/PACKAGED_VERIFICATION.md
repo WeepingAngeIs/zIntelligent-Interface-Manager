@@ -36,12 +36,24 @@ The workflow emits one `IIM-packaged-evidence-<verification commit>` artifact. I
 
 The top-level manifest distinguishes production commit, verification commit, original build run, current rendered run and each historical run. It checks current client/server/dependency identities and all required current groups before reporting complete coverage. Capture records preserve original hash, dimensions, scenario and failure classification. Consult the emitted result before claiming success; this document records the procedure and observed earlier failures.
 
-The default changed-candidate verification runs all targeted groups. `guide-only` remains a narrow diagnostic option; it cannot establish acceptance for a changed JAR. Production changes retain the existing core build/check gates. Completed jobs are not rerun merely to copy their evidence.
+The general changed-candidate verification runs all targeted groups. `guide-only` remains a narrow diagnostic option; it cannot establish acceptance for a changed JAR. Completed jobs are not rerun merely to copy their evidence.
+
+## Focused text and keyboard continuation
+
+The `focus` scope addresses footer truncation and keyboard ownership without repeating the already green Protein brewing or recipe-fill checks. Its baseline pins the original `76c2f1d480bf` JAR. The subsequent candidate scope assembles a production JAR, uploads it, then downloads that exact artifact into the independent rendered fixture. Only the input probe is compiled in the fixture job.
+
+`packaged-verification/focus.json` selects the baseline/candidate phase and pins the earlier evidence. The workflow permits this narrow continuation only when cumulative production changes are limited to the two client UI classes, their keyboard mixin and the client mixin list. The evidence collector compares every nonclient IIM class byte with the earlier green JAR before allowing unchanged server/recipe/fill/brewing evidence to be reused. A failed comparison prevents a green focused report. No existing UI screenshot is relabeled as a new candidate pass.
+
+The actual native Storage search remains focused at compact scale before Alt+R. Physical typing inside IIM must leave that query intact; closing IIM must allow native typing without a new click. The same sequence exercises a pre-focused EMI search at normal scale. Separate R/U/G checks run over a known occupied EMI overlay position while IIM owns the view. The candidate adds full-text F1 navigation, a physical Details click, compact wrapping and End/Home/Escape navigation. Original frames and observations record query values, editor focus, native context, text bounds, complete text and scroll position.
+
+The single `IIM-focus-evidence-<verification commit>` artifact contains current `packaged/` captures/logs, the baseline reproduction when configured, and unchanged earlier evidence under `reused-green-ad52b5bf4571/`. Earlier headless results retain their original run and have no screenshots. Focus runs do not execute headless, Protein, fill or source-validation scenarios; rendering an existing server guide is used to exercise its real long status text. Consult the manifest and original captures for pass/failure; merely defining these checks is not evidence that they passed.
+
+[Baseline run 46833810415](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46833810415), harness commit `04df366d223f1a7de787142d3960080820639b85`, reproduced two failures against the unchanged `76c2f1d480bf` JAR: returning with Alt+R appended `r` to the focused Storage query (`ironr`), and a focused EMI search consumed the opener (`diamondr`, IIM still collapsed). Two original failure frames, the passing initial Storage-owned typing frame and R/U/G frame, and the native input trace are preserved. Inventory conservation passed; no Protein or fill scenario ran. The client correction claims keyboard dispatch earlier and consumes the pending character callback from an owned toggle even when that key has just collapsed IIM.
 
 ## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.
 
-EMI's development fixture reports duplicate recipe/untranslated-tag warnings and a post-JEI-teardown tooltip error. These logs remain visible; targeted interaction success is not an error-free parity claim. EMI also has keyboard/character hooks earlier than ScreenEvent. The tested Alt+R and search paths do not establish isolation for every shortcut or pre-focused overlay search case.
+EMI's development fixture reports duplicate recipe/untranslated-tag warnings and a post-JEI-teardown tooltip error. These logs remain visible; targeted interaction success is not an error-free parity claim. The focused continuation exercises specific pre-focused editor and R/U/G paths; it does not establish isolation for every custom shortcut, overlay or input device.
 
 No release, deployment, live/Windows TEST installation, local game/build, paid runner or default-branch merge is part of this work.

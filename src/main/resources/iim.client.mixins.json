@@ -4,7 +4,8 @@
   "package": "dev.anya.iim.client.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "NativeContainerBackgroundMixin"
+    "NativeContainerBackgroundMixin",
+    "IimKeyboardMixin"
   ],
   "injectors": {
     "defaultRequire": 1

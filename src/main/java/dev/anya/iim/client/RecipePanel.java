@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
@@ -47,6 +48,13 @@ final class RecipePanel {
     private long queryStarted;
     private double displayedLatencyMs;
     private boolean awaitingPaint;
+    private boolean details, restoreEditorFocus;
+    private Rect statusTextBounds = new Rect(0, 0, 0, 0), statusDetailsBounds = new Rect(0, 0, 0, 0);
+    private List<FormattedCharSequence> statusVisible = List.of();
+    private String cachedStatus = "", detailsFullText = "";
+    private int cachedStatusWidth = -1, cachedDetailsWidth = -1, detailsScroll, detailVisibleRows;
+    private Rect detailArea = new Rect(0, 0, 0, 0);
+    private List<FormattedCharSequence> detailLines = List.of();
     private record Hit(Rect box, Runnable left, Runnable right, String tooltip) {}
 
     RecipePanel(Runnable collapse, Runnable swapSide, Runnable separateView) {
@@ -67,11 +75,12 @@ final class RecipePanel {
         search.setWidth(Math.max(20, value.width() - 14));
         guideSearch.setX(search.getX()); guideSearch.setY(search.getY()); guideSearch.setWidth(search.getWidth());
     }
-    void opened() { search.setFocused(true); query(); }
-    void closed() { search.setFocused(false); guideSearch.setFocused(false); }
+    void opened() { editor().setFocused(true); query(); }
+    void closed() { details = false; search.setFocused(false); guideSearch.setFocused(false); }
     boolean focused() { return editor().isFocused(); }
     boolean showingGuide() { return guide; }
     private EditBox editor() { return guide ? guideSearch : search; }
+    void invalidateTextLayout() { cachedStatusWidth = -1; cachedDetailsWidth = -1; }
 
     void tick() {
         if (guide && !selected.isEmpty() && ClientGuide.INSTANCE.item() == null && mc.level != null)
@@ -115,22 +124,91 @@ final class RecipePanel {
                 "Change button color; custom hex in iim-client.json", mx, my);
         button(g, new Rect(bounds.right() - 22, bounds.y() + 5, 16, 16), "x", collapse, null,
                 "Collapse / return to your menu (Esc)", mx, my);
-        editor().render(g, mx, my, partial);
-        if (guide) drawGuide(g, mx, my);
-        else if (selected.isEmpty()) drawItems(g, mx, my);
-        else drawRecipe(g, mx, my, containerId);
-        String status = guide ? ClientGuide.INSTANCE.notice() : !ClientCatalog.INSTANCE.feedback().isEmpty() ? ClientCatalog.INSTANCE.feedback()
-                : !ItemIndex.INSTANCE.complete() ? "Indexing items: " + ItemIndex.INSTANCE.size()
-                : ClientCatalog.INSTANCE.status();
-        Rect statusArea = new Rect(bounds.x() + 7, bounds.bottom() - 18, bounds.width() - 14, 14);
-        text(g, status, statusArea.x(), statusArea.y() + 2, MUTED, statusArea.width());
-        if (statusArea.contains(mx, my)) tip = status + "\n" + modeNote;
+        if (details) drawDetails(g, mx, my);
+        else {
+            editor().render(g, mx, my, partial);
+            if (guide) drawGuide(g, mx, my);
+            else if (selected.isEmpty()) drawItems(g, mx, my);
+            else drawRecipe(g, mx, my, containerId);
+            drawStatus(g, mx, my);
+        }
         if (!hovered.isEmpty()) {
             try { g.renderTooltip(font, hovered, mx, my); } catch (RuntimeException ignored) { }
         } else if (!tip.isBlank()) {
             var lines = font.split(Component.literal(tip), Math.min(300, Math.max(100, mc.getWindow().getGuiScaledWidth() - 20)));
             g.renderTooltip(font, lines, mx, my);
         }
+    }
+
+    private String statusText() {
+        return guide ? ClientGuide.INSTANCE.notice() : !ClientCatalog.INSTANCE.feedback().isEmpty() ? ClientCatalog.INSTANCE.feedback()
+                : !ItemIndex.INSTANCE.complete() ? "Indexing items: " + ItemIndex.INSTANCE.size() : ClientCatalog.INSTANCE.status();
+    }
+
+    private void drawStatus(GuiGraphics g, int mx, int my) {
+        // Keep the established recipe-fill and pagination hitboxes unchanged.
+        statusDetailsBounds = new Rect(bounds.right() - 55, bounds.bottom() - 22, 48, 20);
+        statusTextBounds = new Rect(bounds.x() + 7, bounds.bottom() - 22, Math.max(1, bounds.width() - 68), 20);
+        String status = statusText();
+        if (!status.equals(cachedStatus) || cachedStatusWidth != statusTextBounds.width()) {
+            cachedStatus = status; cachedStatusWidth = statusTextBounds.width();
+            List<FormattedCharSequence> wrapped = font.split(Component.literal(status), cachedStatusWidth);
+            List<FormattedCharSequence> visible = new ArrayList<>(wrapped.subList(0, Math.min(2, wrapped.size())));
+            if (wrapped.size() > 2) {
+                String line = plain(visible.get(1));
+                visible.set(1, Component.literal(font.plainSubstrByWidth(line,
+                        Math.max(0, cachedStatusWidth - font.width("..."))) + "...").getVisualOrderText());
+            }
+            statusVisible = List.copyOf(visible);
+        }
+        for (int i = 0; i < statusVisible.size(); i++)
+            g.drawString(font, statusVisible.get(i), statusTextBounds.x(), statusTextBounds.y() + i * (font.lineHeight + 1), MUTED, false);
+        button(g, statusDetailsBounds, "Details", this::openDetails, null,
+                "Read full status and controls (F1). Long text is available here in full.", mx, my);
+        if (statusTextBounds.contains(mx, my)) tip = "Read full status with Details or F1.";
+    }
+
+    private void openDetails() {
+        restoreEditorFocus = editor().isFocused();
+        editor().setFocused(false); details = true; detailsScroll = 0;
+    }
+
+    private void closeDetails() { details = false; editor().setFocused(restoreEditorFocus); }
+
+    private void drawDetails(GuiGraphics g, int mx, int my) {
+        int x = bounds.x() + 7, top = bounds.y() + 27;
+        button(g, new Rect(x, top, 34, 18), "Back", this::closeDetails, null, "Return to the same view (Esc or F1)", mx, my);
+        text(g, "Full details", x + 40, top + 5, accent(), bounds.width() - 54);
+        detailArea = new Rect(x, top + 24, bounds.width() - 14, Math.max(1, bounds.bottom() - 29 - (top + 24)));
+        String full = statusText() + (selected.isEmpty() ? "" : "\n\nItem: " + selected.getHoverName().getString())
+                + "\n\nLayout\n" + modeNote
+                + "\n\nControls\nType in the search field to filter items or sources. Enter leaves the field; Tab returns focus."
+                + "\nOutside the field: R opens recipes, U shows uses, G opens How to get, and F toggles a favorite."
+                + "\nAlt+R collapses or opens IIM. Your native menu and its search remain available when you return."
+                + "\nIn full details: scroll or use Page Up/Down, Up/Down, Home and End. Escape or F1 returns to the previous IIM view.";
+        if (!full.equals(detailsFullText) || cachedDetailsWidth != detailArea.width()) {
+            detailsFullText = full; cachedDetailsWidth = detailArea.width();
+            detailLines = List.copyOf(font.split(Component.literal(full), cachedDetailsWidth));
+        }
+        detailVisibleRows = Math.max(1, detailArea.height() / (font.lineHeight + 1));
+        detailsScroll = Math.clamp(detailsScroll, 0, detailsMaxScroll());
+        for (int i = 0; i < detailVisibleRows && detailsScroll + i < detailLines.size(); i++)
+            g.drawString(font, detailLines.get(detailsScroll + i), x, detailArea.y() + i * (font.lineHeight + 1), INK, false);
+        int bottom = bounds.bottom() - 23;
+        button(g, new Rect(x, bottom, 24, 18), "^", () -> detailsScroll = Math.max(0, detailsScroll - detailVisibleRows),
+                null, "Previous text page (Page Up)", mx, my);
+        button(g, new Rect(bounds.right() - 31, bottom, 24, 18), "v",
+                () -> detailsScroll = Math.min(detailsMaxScroll(), detailsScroll + detailVisibleRows), null, "Next text page (Page Down)", mx, my);
+        text(g, (detailsScroll + 1) + "-" + Math.min(detailLines.size(), detailsScroll + detailVisibleRows) + "/" + detailLines.size(),
+                x + 29, bottom + 5, MUTED, bounds.width() - 72);
+    }
+
+    private int detailsMaxScroll() { return Math.max(0, detailLines.size() - detailVisibleRows); }
+
+    private static String plain(FormattedCharSequence sequence) {
+        StringBuilder text = new StringBuilder();
+        sequence.accept((index, style, codePoint) -> { text.appendCodePoint(codePoint); return true; });
+        return text.toString();
     }
 
     private void drawItems(GuiGraphics g, int mx, int my) {
@@ -247,9 +325,11 @@ final class RecipePanel {
 
     boolean click(double x, double y, int button) {
         if (!bounds.contains(x, y)) { editor().setFocused(false); return false; }
-        if (editor().mouseClicked(x, y, button)) { editor().setFocused(true); return true; }
-        editor().setFocused(false);
-        if (button == 2 && !hovered.isEmpty()) { ClientPreferences.INSTANCE.toggle(ClientCatalog.id(hovered)); query(); return true; }
+        if (!details) {
+            if (editor().mouseClicked(x, y, button)) { editor().setFocused(true); return true; }
+            editor().setFocused(false);
+            if (button == 2 && !hovered.isEmpty()) { ClientPreferences.INSTANCE.toggle(ClientCatalog.id(hovered)); query(); return true; }
+        }
         for (Hit hit : hits) if (hit.box().contains(x, y)) {
             if (button == 1 && hit.right() != null) hit.right().run();
             else if (button == 0 && hit.left() != null) hit.left().run();
@@ -260,13 +340,27 @@ final class RecipePanel {
     boolean scroll(double x, double y, double amount) {
         if (!bounds.contains(x, y)) return false;
         int direction = amount > 0 ? -1 : amount < 0 ? 1 : 0;
-        if (guide) guidePage = Math.clamp(guidePage + direction, 0, Math.max(0, (sources.size() - 1) / guideCapacity()));
+        if (details) detailsScroll = Math.clamp(detailsScroll + direction * 3, 0, detailsMaxScroll());
+        else if (guide) guidePage = Math.clamp(guidePage + direction, 0, Math.max(0, (sources.size() - 1) / guideCapacity()));
         else if (selected.isEmpty()) page = Math.clamp(page + direction, 0, Math.max(0, (matches.size() - 1) / capacity()));
         else if (!recipes.isEmpty()) recipePage = Math.floorMod(recipePage + direction, recipes.size());
         return true;
     }
     boolean key(int key, int scan, int modifiers) {
-        if (key == GLFW.GLFW_KEY_ESCAPE) { collapse.run(); return true; }
+        if (key == GLFW.GLFW_KEY_ESCAPE) { if (details) closeDetails(); else collapse.run(); return true; }
+        if (key == GLFW.GLFW_KEY_F1) { if (details) closeDetails(); else openDetails(); return true; }
+        if (details) {
+            detailsScroll = Math.clamp(switch (key) {
+                case GLFW.GLFW_KEY_HOME -> 0;
+                case GLFW.GLFW_KEY_END -> detailsMaxScroll();
+                case GLFW.GLFW_KEY_UP -> detailsScroll - 1;
+                case GLFW.GLFW_KEY_DOWN -> detailsScroll + 1;
+                case GLFW.GLFW_KEY_PAGE_UP -> detailsScroll - detailVisibleRows;
+                case GLFW.GLFW_KEY_PAGE_DOWN, GLFW.GLFW_KEY_SPACE -> detailsScroll + detailVisibleRows;
+                default -> detailsScroll;
+            }, 0, detailsMaxScroll());
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_TAB) { editor().setFocused(!editor().isFocused()); return true; }
         if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && key == GLFW.GLFW_KEY_F) { editor().setFocused(true); return true; }
         if (editor().isFocused()) {
@@ -296,7 +390,7 @@ final class RecipePanel {
         }
         return false;
     }
-    boolean character(char character, int modifiers) { return editor().isFocused() && editor().charTyped(character, modifiers); }
+    boolean character(char character, int modifiers) { return !details && editor().isFocused() && editor().charTyped(character, modifiers); }
 
     private void openGuide() {
         if (selected.isEmpty()) return;
@@ -415,13 +509,19 @@ final class RecipePanel {
 
     private void button(GuiGraphics g, Rect box, String label, Runnable action, Runnable right, String tooltip, int mx, int my) {
         frame(g, box, box.contains(mx, my) ? 0xFF413752 : CARD, box.contains(mx, my) ? accent() : 0xFF4B435D);
-        String shortened = font.plainSubstrByWidth(label, Math.max(0, box.width() - 4));
+        String shortened = shorten(label, box.width() - 4);
         g.drawString(font, shortened, box.x() + Math.max(2, (box.width() - font.width(shortened)) / 2), box.y() + (box.height() - 8) / 2, INK, false);
         hits.add(new Hit(box, action, right, tooltip));
         if (box.contains(mx, my)) tip = tooltip;
     }
     private void text(GuiGraphics g, String text, int x, int y, int color, int width) {
-        g.drawString(font, font.plainSubstrByWidth(text, Math.max(0, width)), x, y, color, false);
+        g.drawString(font, shorten(text, width), x, y, color, false);
+    }
+    private String shorten(String text, int width) {
+        width = Math.max(0, width);
+        if (font.width(text) <= width) return text;
+        String suffix = font.plainSubstrByWidth("...", width);
+        return font.plainSubstrByWidth(text, Math.max(0, width - font.width(suffix))) + suffix;
     }
     private void wrap(GuiGraphics g, String text, int x, int y, int width, int bottom, int color) {
         if (text.isBlank()) return;

@@ -13,6 +13,7 @@ Open a supported container and click the small **Show Recipes** button. It start
 - Left-click an item for recipes; right-click for uses. Middle-click or `F` toggles a favorite.
 - In the item grid, Tab changes search/grid focus; arrows and Enter select an item. `R` and `U` open recipes/uses; `G` opens **How to get this item**. The **Get** button provides the same guide from a recipe/uses page.
 - In the guide, search the permitted source list. Recipes, chest tables, and mob-drop tables retain their source identities and evidence labels. An empty list is not a declaration that the item is unobtainable.
+- Footer messages wrap into two reserved lines. **Details / F1** opens the full status and controls; scroll, Page Up/Down, Home or End reads the remaining text. Escape returns to the previous IIM view. Ellipses identify shortened labels.
 - The header offers collapse, preferred side, and color controls. Preferences and favorites are saved in `config/iim-client.json`; the accent also accepts a custom hex color there.
 
 Only a bounded page of item icons is rendered. There is no all-model rendering or sprite-generation pass.
@@ -27,7 +28,7 @@ The dedicated recipe view is an opaque IIM layer over the **same installed conta
 
 The inspected Storage Plus source owns a separate layout/grid and retires its session during screen cleanup. IIM therefore uses the dedicated view there. Storage Plus is recognized for this conservative fallback; its whole-panel shifting and the actual installed client have not been claimed as verified.
 
-When EMI, JEI or REI is also installed, IIM defaults to the dedicated view and Alt+R because its side space cannot be certified without cooperation. Existing viewers are not removed or reconfigured. Their custom render/input hooks still require a real coexistence playtest.
+When EMI, JEI or REI is also installed, IIM defaults to the dedicated view and Alt+R because its side space cannot be certified without cooperation. Existing viewers are not removed or reconfigured. The exact public Storage/EMI fixture has its own [packaged verification record](docs/PACKAGED_VERIFICATION.md); this does not establish compatibility for every overlay combination.
 
 ## Recipe authority and coverage
 

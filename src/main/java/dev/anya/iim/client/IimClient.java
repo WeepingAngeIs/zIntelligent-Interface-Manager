@@ -71,7 +71,10 @@ public final class IimClient {
     private void keys(RegisterKeyMappingsEvent event) { event.register(SHOW); }
     private void reload(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener((ResourceManagerReloadListener) resources ->
-                Minecraft.getInstance().execute(() -> { ItemIndex.INSTANCE.invalidate(); ClientCatalog.INSTANCE.invalidateMetadataCache(); }));
+                Minecraft.getInstance().execute(() -> {
+                    ItemIndex.INSTANCE.invalidate(); ClientCatalog.INSTANCE.invalidateMetadataCache();
+                    if (active != null) active.panel.invalidateTextLayout();
+                }));
     }
     private void login(ClientPlayerNetworkEvent.LoggingIn event) { ClientCatalog.INSTANCE.connect(); ClientGuide.INSTANCE.clear(); }
     private void logout(ClientPlayerNetworkEvent.LoggingOut event) {
@@ -83,6 +86,7 @@ public final class IimClient {
         Minecraft mc = Minecraft.getInstance();
         if (!mc.options.languageCode.equals(language)) {
             language = mc.options.languageCode; ItemIndex.INSTANCE.invalidate(); ClientCatalog.INSTANCE.invalidateMetadataCache();
+            if (active != null) active.panel.invalidateTextLayout();
         }
         Session session = session(mc.screen);
         ClientGuide.INSTANCE.visible(session != null && session.expanded && session.panel.showingGuide());
@@ -161,31 +165,64 @@ public final class IimClient {
     }
     private void key(ScreenEvent.KeyPressed.Pre event) {
         Session s = session(event.getScreen()); if (s == null) return;
-        if (SHOW.isActiveAndMatches(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))) {
-            s.blockedKeys.add(event.getKeyCode());
+        if (keyPressed(s, event.getKeyCode(), event.getScanCode(), event.getModifiers(), false)) event.setCanceled(true);
+    }
+    private static boolean keyPressed(Session s, int key, int scan, int modifiers, boolean repeat) {
+        if (SHOW.isActiveAndMatches(InputConstants.getKey(key, scan))) {
+            s.blockedKeys.add(key);
+            if (repeat) return true;
             if (!s.expanded) {
                 long window = Minecraft.getInstance().getWindow().getWindow();
                 for (int button = 0; button <= 2; button++) if (GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS) {
                     if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.displayClientMessage(
                             Component.literal("Release the mouse before opening IIM."), true);
-                    event.setCanceled(true); return;
+                    return true;
                 }
             }
             if (s.expanded) s.close(); else s.open();
-            event.setCanceled(true); return;
+            return true;
         }
-        if (s.expanded && (s.panel.key(event.getKeyCode(), event.getScanCode(), event.getModifiers()) || !s.plan.docked())) {
-            s.blockedKeys.add(event.getKeyCode()); event.setCanceled(true);
+        if (s.expanded && (s.panel.key(key, scan, modifiers) || !s.plan.docked())) {
+            s.blockedKeys.add(key); return true;
         }
+        return false;
     }
     private void keyRelease(ScreenEvent.KeyReleased.Pre event) {
         Session s = session(event.getScreen());
-        if (s != null && (s.blockedKeys.remove(event.getKeyCode())
-                || s.expanded && (!s.plan.docked() || s.panel.focused()))) event.setCanceled(true);
+        if (s != null && keyReleased(s, event.getKeyCode())) event.setCanceled(true);
+    }
+    private static boolean keyReleased(Session s, int key) {
+        return s.blockedKeys.remove(key) || s.expanded && (!s.plan.docked() || s.panel.focused());
     }
     private void character(ScreenEvent.CharacterTyped.Pre event) {
         Session s = session(event.getScreen());
         if (s != null && s.expanded && (s.panel.character(event.getCodePoint(), event.getModifiers()) || !s.plan.docked())) event.setCanceled(true);
+    }
+
+    /** Runs at the screen dispatch boundary, before early overlay key mixins. */
+    public static boolean routeKeyboard(long window, int key, int scan, int action, int modifiers) {
+        Minecraft mc = Minecraft.getInstance();
+        if (window != mc.getWindow().getWindow() || mc.getOverlay() != null) return false;
+        Session s = session(mc.screen); if (s == null) return false;
+        boolean handled = action == GLFW.GLFW_RELEASE ? keyReleased(s, key)
+                : (action == GLFW.GLFW_PRESS || action == GLFW.GLFW_REPEAT)
+                    && keyPressed(s, key, scan, modifiers, action == GLFW.GLFW_REPEAT);
+        // Cancellation skips vanilla release bookkeeping: never leave a mapping held.
+        if (handled && action == GLFW.GLFW_RELEASE) KeyMapping.set(InputConstants.getKey(key, scan), false);
+        return handled;
+    }
+
+    /** A modal IIM view owns characters even after its own editor loses focus. */
+    public static boolean routeCharacter(long window, int codePoint, int modifiers) {
+        Minecraft mc = Minecraft.getInstance();
+        if (window != mc.getWindow().getWindow() || mc.getOverlay() != null || !Character.isValidCodePoint(codePoint)) return false;
+        Session s = session(mc.screen);
+        if (s == null) return false;
+        // A toggle may close IIM before its paired character callback arrives.
+        if (!s.expanded) return !s.blockedKeys.isEmpty();
+        if (s.plan.docked() && !s.panel.focused()) return false;
+        for (char character : Character.toChars(codePoint)) s.panel.character(character, modifiers);
+        return true;
     }
 
     /** One live session only: no map retaining old container screens or players. */
