@@ -35,6 +35,7 @@ jobs:
       packaged: ${{ steps.scope.outputs.packaged }}
       focus: ${{ steps.scope.outputs.focus }}
       focus_build: ${{ steps.scope.outputs.focus_build }}
+      focus_groups: ${{ steps.scope.outputs.focus_groups }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -51,6 +52,7 @@ jobs:
           import json, os, subprocess
           from pathlib import Path
           focus = focus_build = False
+          focus_groups = 'focus'
           changed = []
           if os.environ['IIM_EVENT'] == 'workflow_dispatch':
               suite = os.environ['IIM_MANUAL_SUITE']
@@ -82,9 +84,11 @@ jobs:
               if not set(production_changes).issubset(allowed):
                   raise SystemExit('Focus-only scope cannot reuse earlier logic checks after these changes: ' + str(production_changes))
               focus, focus_build = True, focus_config['candidate_source'] == 'build'
+              focus_groups = focus_config.get('groups', 'focus')
               core = packaged = False
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'core={str(core).lower()}\npackaged={str(packaged).lower()}\nfocus={str(focus).lower()}\nfocus_build={str(focus_build).lower()}\n')
+              output.write(f'focus_groups={focus_groups}\n')
           print(f'Core={core}; packaged={packaged}; focus={focus}; focus build={focus_build}. Focus excludes Protein and fill execution.')
           PY
 
@@ -295,7 +299,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      IIM_PACKAGED_GROUPS: focus
+      IIM_PACKAGED_GROUPS: ${{ needs.verification-scope.outputs.focus_groups }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -326,6 +330,8 @@ jobs:
               shutil.copy2('packaged-verification/inputs/candidate/candidate.json', 'packaged-verification/candidate.json')
           else:
               download(pin['build_run_id'], pin['jar_artifact'], 'packaged-verification/inputs/candidate')
+          active_pin = json.loads(Path('packaged-verification/candidate.json').read_text())
+          download(active_pin['build_run_id'], active_pin['evidence_artifact'], 'build/reused-current-assembly')
           download(focus['green_run'], focus['green_jar_artifact'], 'build/reused-green-jar')
           download(focus['green_run'], focus['green_evidence_artifact'], 'build/reused-green')
           if focus.get('focus_baseline_run'):
@@ -334,6 +340,10 @@ jobs:
               download(focus['prior_build_run'], focus['prior_build_evidence_artifact'], 'build/reused-focus-build-failure')
           for partial in focus.get('partial_runs', []):
               download(partial['run'], partial['artifact'], 'build/reused-focus-partial-' + str(partial['run']))
+          if focus.get('reused_focus'):
+              prior = focus['reused_focus']
+              download(prior['run'], prior['artifact'], 'build/reused-focus-green')
+              download(prior['run'], prior['jar_artifact'], 'build/reused-focus-green-jar')
           PY
           mkdir -p build/evidence/packaged
           java -version 2> build/evidence/packaged/java-version.txt

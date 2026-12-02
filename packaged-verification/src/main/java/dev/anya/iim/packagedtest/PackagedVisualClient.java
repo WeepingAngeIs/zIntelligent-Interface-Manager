@@ -70,9 +70,12 @@ public final class PackagedVisualClient {
     private final Path output = Path.of(System.getProperty("iim.packaged.output", "build/evidence/packaged")).toAbsolutePath();
     private final String selectedGroups = System.getProperty("iim.packaged.groups", "all");
     private final boolean guideOnly = selectedGroups.equals("guide-only");
-    private final boolean focusOnly = selectedGroups.equals("focus");
+    private final boolean textOnly = selectedGroups.equals("text-only");
+    private final boolean focusOnly = selectedGroups.equals("focus") || textOnly;
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private String snapshotNotice = "", snapshotText = "";
+    private long snapshotRevision, snapshotStarted;
     private final long launched = System.nanoTime();
     private final List<Step> steps = new ArrayList<>();
     private final List<Map<String, Object>> results = new ArrayList<>();
@@ -116,9 +119,63 @@ public final class PackagedVisualClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
                 initializations.merge(event.getScreen(), 1, Integer::sum));
-        if (focusOnly) focusScenarios(); else scenarios();
+        if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
         if (guideOnly) steps.removeIf(step -> !List.of("bootstrap", "item-guide", "server-summary").contains(step.group()));
         manifest();
+    }
+
+    private void textScenarios() {
+        step("bootstrap", "Prepare only the text continuation fixture", () -> { resize(1000, 750, 3); command("prepare"); },
+                () -> serverAt("prepared") && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+                "Existing green focus/shortcut/Protein/fill checks are reused; this run targets the refresh-sensitive Details page.", 120_000);
+        step("bootstrap", "Allow initial notifications to expire", () -> quietStarted = System.nanoTime(),
+                () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null, "Original game frames with ordinary rendering.");
+        step("text-snapshot", "Open exact Storage at compact scale", () -> command("storage"), this::storageReady,
+                null, "The actual pinned Storage and EMI fixture remains enabled.");
+        step("text-snapshot", "Open IIM using the production key", () -> { retainStorage(); altR(); },
+                () -> expanded() && separate() && focusParentIntact(), null, "Native parent menu remains alive.");
+        step("text-snapshot", "Find Iron Ingot through actual search", () -> searchIim("minecraft:iron_ingot"),
+                () -> match("minecraft:iron_ingot") >= 0 && !iimEditor().isFocused(), null, "Public item search supplies the item for the long server notice.");
+        step("text-snapshot", "Open the current server Item Guide", () -> key("g"),
+                () -> guideReady() && selected("minecraft:iron_ingot") && statusReadable(), null,
+                "The notice must be a completed server response before opening Details.");
+        step("text-snapshot", "Read the full real notice at compact scale", () -> {
+            require(guideReady(), "Cannot snapshot an unfinished server notice");
+            snapshotNotice = ClientGuide.INSTANCE.notice(); snapshotRevision = ClientGuide.INSTANCE.revision();
+            require(snapshotNotice.length() > 100, "The expected complete server notice is unavailable");
+            clickHit("Read full status");
+        }, () -> snapshotReadable(false), "text-01-compact-full-notice",
+                "The physical Details button exposes the exact full notice captured from the ready server guide.");
+        step("text-snapshot", "Keep the notice stable through background refresh", () -> snapshotStarted = System.nanoTime(),
+                () -> snapshotReadable(false) && ClientGuide.INSTANCE.revision() > snapshotRevision
+                        && System.nanoTime() - snapshotStarted >= 12_000_000_000L, null,
+                "At least twelve seconds and an actual guide revision pass; the snapshot must remain byte-for-byte unchanged.");
+        step("text-snapshot", "Reach the complete text end after refresh", () -> key("End"),
+                () -> snapshotReadable(true), "text-02-compact-end-after-refresh",
+                "The same real notice remains in the complete wrapped text; End reaches its final controls line.");
+        step("text-snapshot", "Rewrap the same notice at normal scale", () -> { key("Home"); resize(1400, 900, 2); },
+                () -> mc.getWindow().getScreenWidth() == 1400 && mc.getWindow().getScreenHeight() == 900
+                        && mc.getWindow().getGuiScale() == 2 && snapshotReadable(false),
+                "text-03-normal-snapshot-after-resize", "Resize changes wrapping without replacing the notice or dropping characters.");
+        step("text-snapshot", "Return to the guide and native menu context", () -> key("Escape"),
+                () -> expanded() && !bool(panel(), "details") && guideReady() && mc.screen == retained.screen()
+                        && mc.player.containerMenu.containerId == retained.menuId() && storageNumber("session") == retained.storageSession()
+                        && !bool(mc.screen, "retired") && !bool(mc.screen, "cleaned"), null,
+                "The current guide and original Storage menu/session remain available after Details.");
+        step("server-summary", "Check inventory conservation only", () -> command("verify_storage"),
+                () -> replyAfterCommand() && serverStatus.storage(), null, "No fill or brewing operation is permitted.");
+        step("server-summary", "Finish the text-only fixture", () -> command("finish"),
+                () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+                "Previous keyboard and recipe checks keep their original run/JAR identities.");
+    }
+
+    private boolean snapshotReadable(boolean atEnd) {
+        if (!detailsReadable(atEnd)) return false;
+        String current = (String) read(panel(), "detailsFullText");
+        require(current.contains(snapshotNotice), "Details lost the original completed server notice during refresh");
+        if (snapshotText.isEmpty()) snapshotText = current;
+        require(current.equals(snapshotText), "Details text changed while the player was reading it");
+        return true;
     }
 
     private void focusScenarios() {
@@ -254,6 +311,7 @@ public final class PackagedVisualClient {
     }
     private boolean detailsReadable(boolean atEnd) {
         if (!bool(panel(), "details")) return false;
+        if ((Integer) read(panel(), "cachedDetailsWidth") < 0) return false;
         Rect area = (Rect) read(panel(), "detailArea");
         List<?> lines = (List<?>) read(panel(), "detailLines");
         if (area.height() == 0 || lines.isEmpty()) return false;
@@ -955,6 +1013,8 @@ public final class PackagedVisualClient {
         data.put("format", 1); data.put("status", status); data.put("scope", "targeted actual packaged-JAR integration fixture: " + selectedGroups);
         data.put("scenario_selection", selectedGroups);
         if (focusOnly) { data.put("focus_phase", focusBaseline ? "baseline" : "candidate"); data.put("protein_and_fill_executed", false); }
+        if (textOnly) data.put("text_snapshot", Map.of("original_notice", snapshotNotice, "complete_text", snapshotText,
+                "initial_guide_revision", snapshotRevision, "current_guide_revision", ClientGuide.INSTANCE.revision()));
         data.put("current_run_groups", steps.stream().map(Step::group).distinct().toList());
         if (guideOnly) data.put("earlier_evidence_reused", Map.of("actions_run", PRIOR_PACKAGED_RUN,
                 "harness_commit", "26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb", "original_captures", 10,

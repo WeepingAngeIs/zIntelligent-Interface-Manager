@@ -171,6 +171,16 @@ final class RecipePanel {
     private void openDetails() {
         restoreEditorFocus = editor().isFocused();
         editor().setFocused(false); details = true; detailsScroll = 0;
+        // Keep a reader's page stable while the underlying guide refreshes.
+        // Only text already visible to this player is copied, never hidden sources.
+        detailsFullText = "Status when opened\n" + statusText() + (selected.isEmpty() ? "" : "\n\nItem: " + selected.getHoverName().getString())
+                + "\n\nLayout\n" + modeNote
+                + "\n\nControls\nType in the search field to filter items or sources. Enter leaves the field; Tab returns focus."
+                + "\nOutside the field: R opens recipes, U shows uses, G opens How to get, and F toggles a favorite."
+                + "\nAlt+R collapses or opens IIM. Your native menu and its search remain available when you return."
+                + "\nIn full details: scroll or use Page Up/Down, Up/Down, Home and End. Escape or F1 returns to the previous IIM view."
+                + "\nClose and reopen Details to read an updated status.";
+        cachedDetailsWidth = -1;
     }
 
     private void closeDetails() { details = false; editor().setFocused(restoreEditorFocus); }
@@ -180,15 +190,9 @@ final class RecipePanel {
         button(g, new Rect(x, top, 34, 18), "Back", this::closeDetails, null, "Return to the same view (Esc or F1)", mx, my);
         text(g, "Full details", x + 40, top + 5, accent(), bounds.width() - 54);
         detailArea = new Rect(x, top + 24, bounds.width() - 14, Math.max(1, bounds.bottom() - 29 - (top + 24)));
-        String full = statusText() + (selected.isEmpty() ? "" : "\n\nItem: " + selected.getHoverName().getString())
-                + "\n\nLayout\n" + modeNote
-                + "\n\nControls\nType in the search field to filter items or sources. Enter leaves the field; Tab returns focus."
-                + "\nOutside the field: R opens recipes, U shows uses, G opens How to get, and F toggles a favorite."
-                + "\nAlt+R collapses or opens IIM. Your native menu and its search remain available when you return."
-                + "\nIn full details: scroll or use Page Up/Down, Up/Down, Home and End. Escape or F1 returns to the previous IIM view.";
-        if (!full.equals(detailsFullText) || cachedDetailsWidth != detailArea.width()) {
-            detailsFullText = full; cachedDetailsWidth = detailArea.width();
-            detailLines = List.copyOf(font.split(Component.literal(full), cachedDetailsWidth));
+        if (cachedDetailsWidth != detailArea.width()) {
+            cachedDetailsWidth = detailArea.width();
+            detailLines = List.copyOf(font.split(Component.literal(detailsFullText), cachedDetailsWidth));
         }
         detailVisibleRows = Math.max(1, detailArea.height() / (font.lineHeight + 1));
         detailsScroll = Math.clamp(detailsScroll, 0, detailsMaxScroll());

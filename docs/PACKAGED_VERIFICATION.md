@@ -52,6 +52,12 @@ The single `IIM-focus-evidence-<verification commit>` artifact contains current 
 
 ## Limits retained in the report
 
+### Visual review of the focus pass
+
+[Run 46836872011](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46836872011), candidate `a2621c48bafb00d5c7ed9789771baedaeea10ee8`, passed 33 recorded steps with nine original captures. Native Storage/EMI focus ownership, return typing, R/U/G, and fullscreen passed with the exact public fixture. All 46 nonclient production classes matched the earlier green recipe/fill/brewing candidate.
+
+Image review found a narrower remaining text defect: the compact End capture contained a transient loading notice after the background guide refresh replaced the original notice. The green automated result is retained honestly with this limitation. The `text-only` continuation snapshots the completed notice for the reader, waits through an actual background guide revision for at least twelve seconds, checks that the exact complete text survives, reaches its end by keyboard, and rewraps it at normal scale. Earlier keyboard results are reused only after every IIM class outside RecipePanel matches byte-for-byte. Only the new text checks run; previous Protein/fill and focused-keyboard scenarios are not duplicated.
+
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.
 
 EMI's development fixture reports duplicate recipe/untranslated-tag warnings and a post-JEI-teardown tooltip error. These logs remain visible; targeted interaction success is not an error-free parity claim. The focused continuation exercises specific pre-focused editor and R/U/G paths; it does not establish isolation for every custom shortcut, overlay or input device.

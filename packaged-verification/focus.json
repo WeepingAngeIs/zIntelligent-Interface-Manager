@@ -1,6 +1,7 @@
 {
   "phase": "candidate",
   "candidate_source": "build",
+  "groups": "text-only",
   "baseline_commit": "ad52b5bf45717fd62bcd06cd3353a6d0945defd3",
   "green_run": 46813246044,
   "green_jar_artifact": "IIM-tested-packaged-46813246044",
@@ -10,5 +11,11 @@
   "prior_build_run": 46834748092,
   "prior_build_evidence_artifact": "IIM-focus-build-evidence-6f80611a082052d9ca561aaf5ef690433dddd7a4",
   "partial_runs": [{"run": 46835146457, "artifact": "IIM-focus-evidence-1982ca79b7a076458c9b9e3b428c8529870499d9"}],
+  "reused_focus": {
+    "run": 46836872011,
+    "artifact": "IIM-focus-evidence-a2621c48bafb00d5c7ed9789771baedaeea10ee8",
+    "jar_artifact": "IIM-focus-tested-46836872011",
+    "sha256": "282401c642251043bb17c416be159f0a00f8f384ec0b76b1a1ae952f47517185"
+  },
   "scope": "Text readability and keyboard focus with exact existing Storage/EMI fixture; no Protein or fill execution"
 }

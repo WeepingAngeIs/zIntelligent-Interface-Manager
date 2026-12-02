@@ -344,14 +344,14 @@ public final class PackagedFixtures {
             : "Required packaged server checks passed for scope " + groups + "; screenshots remain separate actual client evidence");
         if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: scope=" + groups + " storage=" + session.storage + " fill=" + session.fill
             + " brew=" + session.brew + " sources=" + session.sources + " failures=" + session.failures);
-        else if (focusOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=focus; actual Storage inventory conserved; fill=false brew=false sources=false; earlier green checks reused separately");
+        else if (focusOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=" + groups + "; actual Storage inventory conserved; fill=false brew=false sources=false; earlier green checks reused separately");
         else if (guideOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-only; exact delivered JAR; actual enabled evoker source"
             + " and original disabled Pasture rule; runtime Protein description checked; storage=false fill=false brew=false sources=true");
         else System.out.println("IIM_PACKAGED_SERVER_PASS: scope=all; exact delivered JAR; actual Storage, native fill, Protein brew, enabled/disabled sources");
     }
 
     private boolean guideOnly() { return groups.equals("guide-only"); }
-    private boolean focusOnly() { return groups.equals("focus"); }
+    private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only"); }
     private List<String> requiredChecks() { return focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
     private void verifyRuntimeJar() {

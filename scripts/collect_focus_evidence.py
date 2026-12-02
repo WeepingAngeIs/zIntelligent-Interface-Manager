@@ -56,6 +56,7 @@ def copy_reports(source, destination):
 
 
 focus = read(Path('packaged-verification/focus.json'))
+scope = focus.get('groups', 'focus')
 pin = read(Path('packaged-verification/candidate.json'))
 write(current / 'candidate-pin.json', pin)
 write(current / 'focus-scope.json', focus)
@@ -70,6 +71,8 @@ for side in ('client', 'server'):
     source = Path(f'packaged-verification/run-{side}/logs/latest.log')
     if source.is_file():
         shutil.copy2(source, current / f'{side}-latest.log')
+
+copy_reports(Path('build/reused-current-assembly'), root / 'current-assembly')
 
 green_input = Path('build/reused-green')
 green = read(green_input / 'manifest.json')
@@ -118,6 +121,40 @@ for partial in focus.get('partial_runs', []):
     if (source / 'manifest.json').is_file():
         shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
 
+focus_reuse = {}
+if scope == 'text-only':
+    prior = focus.get('reused_focus', {})
+    source = Path('build/reused-focus-green')
+    prior_manifest = read(source / 'manifest.json')
+    prior_run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{prior.get('run')}"
+    check('reused_focus_identity', prior_manifest.get('batch_status') == 'passed'
+          and prior_manifest.get('candidate', {}).get('sha256') == prior.get('sha256')
+          and prior_manifest.get('actions_run') == prior_run)
+    destination = root / 'reused-focus-a2621c48bafb'
+    copy_reports(source / 'packaged', destination / 'packaged')
+    if (source / 'manifest.json').is_file():
+        shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
+    previous_jars = list(Path('build/reused-focus-green-jar').glob('*.jar'))
+    valid_jar = len(previous_jars) == 1 and digest(previous_jars[0]) == prior.get('sha256')
+    check('reused_focus_jar_identity', valid_jar)
+    focus_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'),
+                  'scope': 'Earlier keyboard/focus/shortcut/fullscreen results retain their original JAR and run; the refreshed Details snapshot is tested in the current run.',
+                  'unchanged_outside_recipe_panel': False, 'directory': destination.name,
+                  'visual_review_limit': 'The earlier compact End capture showed a transient loading notice; it is not proof that the complete original notice survived refresh.'}
+    if valid_jar and candidate.is_file():
+        def other_classes(path):
+            with zipfile.ZipFile(path) as jar:
+                return {name: hashlib.sha256(jar.read(name)).hexdigest() for name in jar.namelist()
+                        if name.startswith('dev/anya/iim/') and name.endswith('.class')
+                        and name != 'dev/anya/iim/client/RecipePanel.class'
+                        and not name.startswith('dev/anya/iim/client/RecipePanel$')}
+        previous, now = other_classes(previous_jars[0]), other_classes(candidate)
+        changed = sorted(name for name in previous.keys() | now.keys() if previous.get(name) != now.get(name))
+        focus_reuse.update(unchanged_outside_recipe_panel=bool(previous) and not changed,
+                           compared_classes=len(previous), changed_classes=changed)
+    check('unchanged_keyboard_and_other_classes', focus_reuse['unchanged_outside_recipe_panel'], focus_reuse)
+    write(root / 'reused-focus-comparison.json', focus_reuse)
+
 # Export only handler call names for input-order diagnostics. The temporary
 # Minecraft class/decompilation is never copied into an artifact.
 keyboard_class = Path('packaged-verification/run-client/.mixin.out/class/net/minecraft/client/KeyboardHandler.class')
@@ -135,14 +172,14 @@ for side, identity in identities.items():
     check(side + '_actual_packaged_identity', identity.get('sha256') == pin.get('sha256')
           and identity.get('production_commit') == pin.get('production_commit')
           and identity.get('harness_commit') == commit and identity.get('actions_run') == run
-          and identity.get('iim_source_output_loaded') is False and identity.get('required_scope') == 'focus')
+          and identity.get('iim_source_output_loaded') is False and identity.get('required_scope') == scope)
 check('client_probe_identity', probe.get('candidate_sha256') == pin.get('sha256')
       and probe.get('production_commit') == pin.get('production_commit')
       and probe.get('harness_commit') == commit and probe.get('actions_run') == run
       and probe.get('unchanged_production_jar_verified') is True)
-check('focused_scope_only', probe.get('scenario_selection') == 'focus'
+check('focused_scope_only', probe.get('scenario_selection') == scope
       and probe.get('focus_phase') == focus.get('phase') and probe.get('protein_and_fill_executed') is False
-      and server.get('required_scope') == 'focus' and server.get('required_checks') == ['storage'])
+      and server.get('required_scope') == scope and server.get('required_checks') == ['storage'])
 flags = server.get('tested_flags', {})
 check('no_repeated_protein_or_fill_checks', flags.get('fill') is False and flags.get('brew') is False
       and flags.get('sources') is False and all(server.get('check_outcomes', {}).get(name) == 'not_executed'
@@ -150,8 +187,8 @@ check('no_repeated_protein_or_fill_checks', flags.get('fill') is False and flags
 check('storage_inventory_conserved', flags.get('storage') is True and server.get('status', {}).get('finished') is True
       and server.get('overall_failed') is False and not server.get('failures'))
 results = probe.get('scenario_results', [])
-groups = {'bootstrap', 'focus-storage', 'focus-emi', 'focus-shortcuts', 'server-summary'}
-if focus.get('phase') == 'candidate':
+groups = {'bootstrap', 'text-snapshot', 'server-summary'} if scope == 'text-only' else {'bootstrap', 'focus-storage', 'focus-emi', 'focus-shortcuts', 'server-summary'}
+if focus.get('phase') == 'candidate' and scope != 'text-only':
     groups |= {'text-normal', 'text-compact'}
 check('complete_focused_scenarios', probe.get('status') == 'passed' and not probe.get('failures')
       and not probe.get('pending_scenarios') and {row.get('group') for row in results} == groups
@@ -173,9 +210,15 @@ for row in probe.get('captures', []):
     succeeded = verified and row.get('failure_evidence') is False and any(
         result.get('step') == row.get('scenario') and result.get('status') == 'passed' for result in results)
     captures.append({'path': 'packaged/' + name, 'original_verified': verified, 'successful': succeeded, **row})
-expected = 5 if focus.get('phase') == 'baseline' else 9
+expected = 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
 check('original_captures', len([row for row in captures if row['successful']]) == expected
       and len({row['file'] for row in captures}) == len(captures), f'Expected {expected} successful original images.')
+if scope == 'text-only':
+    snapshot = probe.get('text_snapshot', {})
+    notice, full = snapshot.get('original_notice', ''), snapshot.get('complete_text', '')
+    check('original_ready_notice_survives_refresh_and_resize', len(notice) > 100 and notice in full
+          and snapshot.get('current_guide_revision', 0) > snapshot.get('initial_guide_revision', 0)
+          and all(row.get('ui', {}).get('details_text') == full for row in captures if row['successful']))
 for step in ('INPUTS', 'COMPILE', 'VISUAL'):
     check('hosted_' + step.lower(), os.environ.get('IIM_' + step + '_OUTCOME') == 'success')
 passed = all(check['passed'] for check in checks) and not diagnostics
@@ -183,6 +226,7 @@ manifest = {
     'format': 1, 'batch_status': 'passed' if passed else 'failed_or_incomplete',
     'verification_commit': commit, 'actions_run': run, 'artifact_name': 'IIM-focus-evidence-' + commit,
     'candidate': pin, 'phase': focus.get('phase'), 'scope': focus.get('scope'),
+    'current_scenario_selection': scope, 'reused_focus': focus_reuse,
     'current_original_captures': captures, 'validation_checks': checks, 'collection_diagnostics': diagnostics,
     'reused_green': {'directory': green_dir.name, 'run': green_run, 'sha256': green_sha,
                     'original_metadata_preserved': True, 'logic_comparison': class_comparison,
