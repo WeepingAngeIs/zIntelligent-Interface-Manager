@@ -57,6 +57,7 @@ def copy_reports(source, destination):
 
 focus = read(Path('packaged-verification/focus.json'))
 scope = focus.get('groups', 'focus')
+world_visible = scope == 'world-visible'
 toggle_fix = scope == 'fill-recovery' and focus.get('confirmed_fix', {}).get('reproduced_run') == 46933639354
 toggle_class_delta = ['dev/anya/iim/client/IimClient$Session.class', 'dev/anya/iim/client/IimClient.class']
 pin = read(Path('packaged-verification/candidate.json'))
@@ -76,10 +77,15 @@ for side in ('client', 'server'):
 
 copy_reports(Path('build/reused-current-assembly'), root / 'current-assembly')
 
-green_input = Path('build/reused-green')
+world_input = Path('build/reused-world-baseline')
+world_history = root / 'reused-recovery-cc52059c8b1b'
+if world_visible:
+    copy_reports(world_input, world_history)
+green_input = world_input / 'reused-green-ad52b5bf4571' if world_visible else Path('build/reused-green')
 green = read(green_input / 'manifest.json')
-green_dir = root / 'reused-green-ad52b5bf4571'
-copy_reports(green_input, green_dir)
+green_dir = world_history / 'reused-green-ad52b5bf4571' if world_visible else root / 'reused-green-ad52b5bf4571'
+if not world_visible:
+    copy_reports(green_input, green_dir)
 green_sha = '21228074c4511998335866b3f36d3d8cea62cefb01bc5b61a15081f7a4fd433f'
 green_run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{focus.get('green_run')}"
 check('earlier_green_identity', green.get('batch_status') == 'passed' and green.get('actions_run') == green_run
@@ -100,14 +106,14 @@ if candidate.is_file() and len(green_jars) == 1:
 check('unchanged_recipe_fill_brewing_server_code', class_comparison['unchanged'], class_comparison)
 write(root / 'reused-logic-comparison.json', class_comparison)
 
-if focus.get('focus_baseline_run'):
+if not world_visible and focus.get('focus_baseline_run'):
     baseline = Path('build/reused-focus-baseline')
     destination = root / ('focus-baseline-' + str(focus['focus_baseline_run']))
     copy_reports(baseline / 'packaged', destination / 'packaged')
     if (baseline / 'manifest.json').is_file():
         shutil.copy2(baseline / 'manifest.json', destination / 'original-manifest.json')
 
-if focus.get('prior_build_run'):
+if not world_visible and focus.get('prior_build_run'):
     destination = root / ('assembly-check-failure-' + str(focus['prior_build_run']))
     copy_reports(Path('build/reused-focus-build-failure'), destination)
     write(destination / 'scope.json', {
@@ -116,7 +122,7 @@ if focus.get('prior_build_run'):
         'artifact': focus['prior_build_evidence_artifact'], 'screenshots': [],
     })
 
-for partial in focus.get('partial_runs', []):
+for partial in ([] if world_visible else focus.get('partial_runs', [])):
     source = Path('build/reused-focus-partial-' + str(partial['run']))
     destination = root / ('partial-focus-' + str(partial['run']))
     copy_reports(source / 'packaged', destination / 'packaged')
@@ -215,6 +221,48 @@ if scope == 'fill-recovery':
                     'same_exact_candidate': prior.get('sha256') == pin.get('sha256'),
                     'directory': destination.name, 'scope': 'Historical rapid-input, clipboard and warm search measurements retain their original candidate and run; current ordinary typing and native return checks cover the changed toggle ownership, not a new performance measurement.'}
 
+recovery_reuse = {}
+if world_visible:
+    prior = focus.get('reused_recovery', {})
+    prior_manifest = read(world_input / 'manifest.json')
+    prior_run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{prior.get('run')}"
+    check('passing_cursor_recovery_evidence_preserved', prior_manifest.get('batch_status') == 'passed'
+          and prior_manifest.get('candidate', {}).get('sha256') == prior.get('sha256')
+          and prior_manifest.get('candidate', {}).get('production_commit') == prior.get('production_commit')
+          and prior_manifest.get('actions_run') == prior_run
+          and prior_manifest.get('current_scenario_selection') == 'fill-recovery')
+    prior_jars = list(Path('build/reused-world-baseline-jar').glob('*.jar'))
+    valid_jar = len(prior_jars) == 1 and digest(prior_jars[0]) == prior.get('sha256')
+    check('recent_toggle_fix_jar_identity', valid_jar)
+    delta = {'scope': 'All production classes compared with the latest verified Alt+R/recovery candidate',
+             'baseline_sha256': prior.get('sha256'), 'candidate_sha256': pin.get('sha256'), 'changed_classes': []}
+    if valid_jar and candidate.is_file():
+        def world_classes(path):
+            with zipfile.ZipFile(path) as jar:
+                return {name: hashlib.sha256(jar.read(name)).hexdigest() for name in jar.namelist()
+                        if name.startswith('dev/anya/iim/') and name.endswith('.class')}
+        previous, now = world_classes(prior_jars[0]), world_classes(candidate)
+        delta.update(compared_classes=len(previous), changed_classes=sorted(
+            name for name in previous.keys() | now.keys() if previous.get(name) != now.get(name)))
+    check('only_modal_geometry_and_render_classes_changed', valid_jar and delta['changed_classes'] == toggle_class_delta, delta)
+    source_path = 'src/main/java/dev/anya/iim/client/IimClient.java'
+    previous_source = subprocess.check_output(['git', 'show', prior['production_commit'] + ':' + source_path], text=True)
+    current_source = Path(source_path).read_text()
+    def input_routes(source):
+        start = source.index('    private void rawMouse(')
+        end = source.index('\n    /** One live session only:', start)
+        return source[start:end].encode()
+    before_routes, after_routes = input_routes(previous_source), input_routes(current_source)
+    routes = {'scope': 'Complete raw mouse, screen-input, key/character and release routes, including the recent toggleKeys fix',
+              'baseline_sha256': hashlib.sha256(before_routes).hexdigest(),
+              'candidate_sha256': hashlib.sha256(after_routes).hexdigest(), 'unchanged': before_routes == after_routes}
+    check('recent_alt_r_and_input_routes_unchanged', routes['unchanged'], routes)
+    recovery_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'), 'directory': world_history.name,
+                     'scope': 'Entire previously consolidated evidence preserved under its original run/JAR identity; no fill recovery, Protein, source-rule or performance suite repeated.',
+                     'same_exact_candidate': prior.get('sha256') == pin.get('sha256'), 'class_comparison': delta,
+                     'preserved_input_routes': routes, 'historical_ui_does_not_prove_world_visibility': True}
+    write(root / 'reused-recovery-comparison.json', recovery_reuse)
+
 # Export only handler call names for input-order diagnostics. The temporary
 # Minecraft class/decompilation is never copied into an artifact.
 keyboard_class = Path('packaged-verification/run-client/.mixin.out/class/net/minecraft/client/KeyboardHandler.class')
@@ -264,10 +312,11 @@ else:
           and server.get('overall_failed') is False and not server.get('failures'))
 results = probe.get('scenario_results', [])
 groups = ({'bootstrap', 'toggle-recovery', 'fill-recovery', 'server-summary'} if scope == 'fill-recovery'
+          else {'bootstrap', 'world-normal', 'world-resize', 'world-compact', 'world-return', 'server-summary'} if world_visible
           else {'bootstrap', 'search-input', 'server-summary'} if scope == 'search-input'
           else {'bootstrap', 'text-snapshot', 'server-summary'} if scope == 'text-only'
           else {'bootstrap', 'focus-storage', 'focus-emi', 'focus-shortcuts', 'server-summary'})
-if focus.get('phase') == 'candidate' and scope not in {'text-only', 'search-input', 'fill-recovery'}:
+if focus.get('phase') == 'candidate' and scope not in {'text-only', 'search-input', 'fill-recovery', 'world-visible'}:
     groups |= {'text-normal', 'text-compact'}
 check('complete_focused_scenarios', probe.get('status') == 'passed' and not probe.get('failures')
       and not probe.get('pending_scenarios') and {row.get('group') for row in results} == groups
@@ -289,9 +338,83 @@ for row in probe.get('captures', []):
     succeeded = verified and row.get('failure_evidence') is False and any(
         result.get('step') == row.get('scenario') and result.get('status') == 'passed' for result in results)
     captures.append({'path': 'packaged/' + name, 'original_verified': verified, 'successful': succeeded, **row})
-expected = 7 if scope == 'fill-recovery' else 4 if scope == 'search-input' else 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
+expected = 13 if world_visible else 7 if scope == 'fill-recovery' else 4 if scope == 'search-input' else 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
 check('original_captures', len([row for row in captures if row['successful']]) == expected
       and len({row['file'] for row in captures}) == len(captures), f'Expected {expected} successful original images.')
+if world_visible:
+    observations = probe.get('world_visibility', {})
+    surface_names = {f'world-{size}-{view}.png' for size in ('normal', 'compact')
+                     for view in ('items', 'recipes', 'guide', 'preferences', 'details')}
+    surfaces = [row for row in captures if row.get('file') in surface_names]
+    references = {row.get('file'): row for row in captures if row.get('world_visibility', {}).get('role') == 'world-reference'}
+    check('original_world_references_at_both_sizes', set(references) == {
+        'world-00-normal-reference.png', 'world-00-compact-reference.png'}
+        and all(row.get('successful') and row.get('world_visibility', {}).get('camera_kept_fixed_with_native_chat') is True
+                for row in references.values()))
+    world_details = []
+    for row in surfaces:
+        observation = row.get('world_visibility', {})
+        reference = references.get(observation.get('reference_file'), {})
+        box = observation.get('panel_bounds', {})
+        w, h = observation.get('viewport_gui_width', 0), observation.get('viewport_gui_height', 0)
+        geometry = w > 0 and h > 0 and box.get('x', 0) >= w // 8 and w - box.get('x', 0) - box.get('width', w) >= w // 8
+        geometry = geometry and box.get('y', 0) >= 6 and h - box.get('y', 0) - box.get('height', h) >= 6
+        verified = row.get('successful') and observation.get('role') == 'bounded-iim' and observation.get('passed') is True
+        verified = verified and reference.get('successful') and reference.get('sha256') == observation.get('reference_sha256')
+        verified = verified and geometry and observation.get('sampled_original_world_pixels', 0) > 1000
+        verified = verified and observation.get('world_pixel_match_fraction', 0) >= 0.85
+        verified = verified and observation.get('per_channel_match_tolerance') == 8 and observation.get('minimum_world_match_fraction') == 0.85
+        verified = verified and observation.get('current_rendered_hits_inside_card') is True and observation.get('world_pixels_modified_by_probe') is False
+        world_details.append({'file': row['file'], 'passed': bool(verified), 'world_pixel_match_fraction': observation.get('world_pixel_match_fraction'),
+                              'uncovered_by_iim_card_fraction': observation.get('uncovered_by_iim_card_fraction'), 'panel_bounds': box})
+    check('every_owned_view_keeps_actual_world_visible', {row['file'] for row in surfaces} == surface_names
+          and all(row['passed'] for row in world_details), world_details)
+    check('current_world_views_use_actual_storage', len(surfaces) == 10
+          and all(row.get('ui', {}).get('screen_class') == 'dev.anya.storage.Client$Screen'
+                  and row.get('ui', {}).get('menu_class') == 'dev.anya.storage.StoreMenu'
+                  and row.get('ui', {}).get('iim_expanded') is True and row.get('ui', {}).get('iim_layout') == 'SEPARATE'
+                  and row.get('ui', {}).get('storage_query') == 'iron' and row.get('ui', {}).get('emi_search_text') == 'diamond'
+                  for row in surfaces))
+    guide_frames = [row for row in surfaces if row['file'].endswith('-guide.png')]
+    check('readable_searchable_guide_in_bounded_card', len(guide_frames) == 2
+          and all(row.get('ui', {}).get('guide_visible') is True and row.get('ui', {}).get('guide_query') == 'evoker'
+                  and row.get('ui', {}).get('selected_item') == 'minecraft:totem_of_undying'
+                  and any(source.get('kind') == 'mob' and source.get('sourceId') == 'minecraft:entities/evoker'
+                          for source in row.get('ui', {}).get('visible_guide_sources', [])) for row in guide_frames))
+    clicks = observations.get('clicks', [])
+    controls = ['Change button color', 'Prefer the other side', 'Toggle a larger separate recipe view', 'Read full status', 'How to get this item']
+    check('native_toolbar_guide_and_details_clicks_at_both_sizes', all(
+        any(row.get('control') == control and row.get('gui_scale') == scale and row.get('rendered_hitbox')
+            and row.get('input') == 'physical native mouse click' for row in clicks)
+        for control in controls for scale in (2, 3)))
+    check('outside_card_clicks_do_not_escape_modal_input', len([row for row in clicks if row.get('control') == 'outside-card']) == 2
+          and all(row.get('gui_x', 100000) < row.get('panel_bounds', {}).get('x', 0)
+                  for row in clicks if row.get('control') == 'outside-card')
+          and any(row.get('control') == 'Collapse / return' and row.get('gui_scale') == 3 for row in clicks))
+    by_name = {row['file']: row for row in surfaces}
+    check('toolbar_configuration_remains_local_and_saved', all(
+        by_name.get(f'world-{size}-preferences.png', {}).get('world_visibility', {}).get('button_color')
+            != by_name.get(f'world-{size}-guide.png', {}).get('world_visibility', {}).get('button_color')
+        and by_name.get(f'world-{size}-preferences.png', {}).get('world_visibility', {}).get('preferred_side')
+            != by_name.get(f'world-{size}-guide.png', {}).get('world_visibility', {}).get('preferred_side')
+        for size in ('normal', 'compact')) and observations.get('server_disclosure_policy_changed') is False
+          and observations.get('native_storage_screen_modified') is False)
+    returns = observations.get('alt_r_returns', {})
+    check('recent_toggle_fix_preserved_in_recipe_and_guide', set(returns) == {'normal-recipe', 'compact-guide'}
+          and returns.get('normal-recipe', {}).get('query') == 'minecraft:oak_planks'
+          and returns.get('normal-recipe', {}).get('guide') is False
+          and returns.get('compact-guide', {}).get('query') == 'evoker' and returns.get('compact-guide', {}).get('guide') is True
+          and all(row.get('owned_keys_released') is True and row.get('native_context_intact') is True for row in returns.values()))
+    resize = observations.get('open_resize', {})
+    check('open_resize_preserves_native_context', resize.get('same_original_screen_and_menu') is True
+          and resize.get('native_queries_and_inventory_preserved') is True and resize.get('gui_scale') == 3)
+    detail_frames = [row for row in surfaces if row['file'].endswith('-details.png')]
+    check('full_details_and_native_compact_scroll_remain_accessible', len(detail_frames) == 2
+          and all(row.get('ui', {}).get('details_visible') is True and len(row.get('ui', {}).get('details_text', '')) > 100 for row in detail_frames)
+          and by_name.get('world-compact-details.png', {}).get('ui', {}).get('details_scroll', 0) > 0
+          and any(row.get('step') == 'Scroll compact Details using the physical wheel' and row.get('status') == 'passed' for row in results))
+    check('world_scope_reuses_completed_recipe_checks', observations.get('recipe_fill_or_brewing_executed') is False
+          and observations.get('new_source_rule_validation_executed') is False)
 if scope == 'text-only':
     snapshot = probe.get('text_snapshot', {})
     notice, full = snapshot.get('original_notice', ''), snapshot.get('complete_text', '')
@@ -359,8 +482,9 @@ manifest = {
     'verification_commit': commit, 'actions_run': run, 'artifact_name': 'IIM-focus-evidence-' + commit,
     'candidate': pin, 'phase': focus.get('phase'), 'scope': focus.get('scope'),
     'current_scenario_selection': scope, 'reused_focus': focus_reuse, 'reused_latest': latest_reuse, 'reused_search': search_reuse,
+    'reused_recovery': recovery_reuse,
     'current_original_captures': captures, 'validation_checks': checks, 'collection_diagnostics': diagnostics,
-    'reused_green': {'directory': green_dir.name, 'run': green_run, 'sha256': green_sha,
+    'reused_green': {'directory': str(green_dir.relative_to(root)), 'run': green_run, 'sha256': green_sha,
                     'original_metadata_preserved': True, 'logic_comparison': class_comparison,
                     'earlier_ui_results_are_not_new_candidate_results': True},
     'headless_checks_executed_this_run': False, 'protein_or_recipe_fill_executed_this_run': scope == 'fill-recovery',
@@ -377,9 +501,9 @@ write(candidate_dir / 'FOCUS_VERIFICATION.json', manifest | {'current_original_c
     f"Verification commit: {commit}\n\nProduction candidate: {pin.get('filename')}\n\nSHA-256: {pin.get('sha256')}\n\n"
     "`packaged/` contains the current actual Minecraft framebuffer captures, scenario metadata, native input logs, and server reports. "
     "This is a disposable exact public Storage/EMI/JEI/Cobblemon fixture launched with ModDev and a separate test probe; IIM loads only from its packaged JAR. "
-    "Earlier green results remain in `reused-green-ad52b5bf4571/` with their original run and JAR identities. "
+    "Earlier green results remain under the reused directories declared in the manifest, with their original run and JAR identities. "
     "The nonclient production class comparison supports reuse of unchanged logic; it does not relabel historical UI captures as a new candidate pass. "
-    "Protein brewing and the ordinary fill baseline were not repeated; fill-recovery checks the confirmed toggle-character fix on actual Storage at both scales and the failed cursor-refusal/retry chain. "
+    "Only the current scenario selection executes. World-visible checks item/recipe/Guide/Details and toolbar views with native input and original-world framebuffer comparisons; it reuses the previous fill-recovery and Protein results. "
     "No current headless test screenshots exist because no headless suite ran. "
     "This fixture does not establish full-pack parity, private live profile byte identity, or viewer cutover.\n")
 print(json.dumps({'status': manifest['batch_status'], 'checks': checks, 'diagnostics': diagnostics}, indent=2))

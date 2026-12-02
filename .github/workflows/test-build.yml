@@ -339,23 +339,29 @@ jobs:
           active_pin = json.loads(Path('packaged-verification/candidate.json').read_text())
           download(active_pin['build_run_id'], active_pin['evidence_artifact'], 'build/reused-current-assembly')
           download(focus['green_run'], focus['green_jar_artifact'], 'build/reused-green-jar')
-          download(focus['green_run'], focus['green_evidence_artifact'], 'build/reused-green')
-          if focus.get('focus_baseline_run'):
+          world_visible = focus.get('groups') == 'world-visible'
+          if world_visible:
+              prior = focus['reused_recovery']
+              download(prior['run'], prior['artifact'], 'build/reused-world-baseline')
+              download(prior['run'], prior['jar_artifact'], 'build/reused-world-baseline-jar')
+          else:
+              download(focus['green_run'], focus['green_evidence_artifact'], 'build/reused-green')
+          if not world_visible and focus.get('focus_baseline_run'):
               download(focus['focus_baseline_run'], focus['focus_baseline_artifact'], 'build/reused-focus-baseline')
-          if focus.get('prior_build_run'):
+          if not world_visible and focus.get('prior_build_run'):
               download(focus['prior_build_run'], focus['prior_build_evidence_artifact'], 'build/reused-focus-build-failure')
-          for partial in focus.get('partial_runs', []):
+          for partial in ([] if world_visible else focus.get('partial_runs', [])):
               download(partial['run'], partial['artifact'], 'build/reused-focus-partial-' + str(partial['run']))
-          if focus.get('reused_focus'):
+          if not world_visible and focus.get('reused_focus'):
               prior = focus['reused_focus']
               download(prior['run'], prior['artifact'], 'build/reused-focus-green')
               download(prior['run'], prior['jar_artifact'], 'build/reused-focus-green-jar')
-          if focus.get('reused_latest'):
+          if not world_visible and focus.get('reused_latest'):
               prior = focus['reused_latest']
               download(prior['run'], prior['artifact'], 'build/reused-latest-passing')
               if prior.get('jar_artifact'):
                   download(prior['run'], prior['jar_artifact'], 'build/reused-latest-jar')
-          if focus.get('reused_search'):
+          if not world_visible and focus.get('reused_search'):
               prior = focus['reused_search']
               download(prior['run'], prior['artifact'], 'build/reused-search-passing')
           PY

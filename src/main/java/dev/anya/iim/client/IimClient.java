@@ -52,8 +52,8 @@ public final class IimClient {
         NeoForge.EVENT_BUS.addListener(this::login);
         NeoForge.EVENT_BUS.addListener(this::logout);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::renderPre);
-        // Render.Post fires even when Pre is cancelled. Draw our opaque dedicated
-        // view after normal overlay listeners, rather than relying on cancellation.
+        // Render.Post fires even when Pre is cancelled. Draw the bounded modal
+        // card after overlay listeners, leaving the live world visible outside it.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::renderPost);
         // Mouse mixins can run before the ScreenEvent wrapper. Claim owned
         // presses/releases at NeoForge's earlier raw-button hook as well.
@@ -115,7 +115,6 @@ public final class IimClient {
         g.pose().pushPose();
         g.pose().translate(0, 0, 1000);
         if (s.expanded) {
-            if (!s.plan.docked()) g.fill(0, 0, s.screen.width, s.screen.height, 0xFF10121F);
             s.panel.render(g, event.getMouseX(), event.getMouseY(), event.getPartialTick(), s.screen.getMenu().containerId);
         } else s.drawOpener(g, event.getMouseX(), event.getMouseY());
         g.pose().popPose();
@@ -291,8 +290,19 @@ public final class IimClient {
                     plan = LayoutPlanner.plan(screen.width, screen.height, space.host(), space.reserved(), preferred, false, false, 224, 160, 170);
                 }
             } else restore();
+            if (!plan.docked()) plan = new Plan(plan.mode(), plan.side(), separateBounds(screen.width, screen.height), plan.host());
             panel.bounds(plan.panel(), space.explanation());
             opener = space.trusted() ? findOpener(space) : null;
+        }
+        private static Rect separateBounds(int width, int height) {
+            // A readable local card, never an opaque replacement for the world.
+            // Retain side gutters even at compact GUI scales; tiny viewports keep
+            // RecipePanel's existing Back/enlarge-window path and modal ownership.
+            int gutterX = Math.min(width / 2, Math.max(12, width / 8));
+            int gutterY = Math.min(height / 2, Math.max(6, height / 24));
+            int cardWidth = Math.min(392, Math.max(0, width - gutterX * 2));
+            int cardHeight = Math.min(360, Math.max(0, height - gutterY * 2));
+            return new Rect((width - cardWidth) / 2, (height - cardHeight) / 2, cardWidth, cardHeight);
         }
         private Rect findOpener(ScreenSpaces.Space space) {
             Rect host = space.host();

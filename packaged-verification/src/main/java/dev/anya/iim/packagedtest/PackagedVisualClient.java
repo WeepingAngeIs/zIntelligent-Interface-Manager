@@ -6,6 +6,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import dev.anya.iim.Iim;
 import dev.anya.iim.client.ClientCatalog;
 import dev.anya.iim.client.ClientGuide;
+import dev.anya.iim.client.ClientPreferences;
 import dev.anya.iim.client.IimClient;
 import dev.anya.iim.client.ItemIndex;
 import dev.anya.iim.core.LayoutPlanner;
@@ -36,6 +37,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.BrewingStandScreen;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
@@ -75,9 +77,10 @@ public final class PackagedVisualClient {
     private final boolean textOnly = selectedGroups.equals("text-only");
     private final boolean searchInputOnly = selectedGroups.equals("search-input");
     private final boolean fillRecoveryOnly = selectedGroups.equals("fill-recovery");
-    private final boolean focusOnly = selectedGroups.equals("focus") || textOnly || searchInputOnly;
+    private final boolean worldVisibleOnly = selectedGroups.equals("world-visible");
+    private final boolean focusOnly = selectedGroups.equals("focus") || textOnly || searchInputOnly || worldVisibleOnly;
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = worldVisibleOnly ? 13 : fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
     private String snapshotNotice = "", snapshotText = "";
     private long snapshotRevision, snapshotStarted;
     private final long launched = System.nanoTime();
@@ -116,6 +119,12 @@ public final class PackagedVisualClient {
     private final Map<String, Map<String, Object>> recoveryObservations = new LinkedHashMap<>();
     private final List<Map<String, Object>> recoveryClicks = new ArrayList<>();
     private final Map<String, Map<String, Object>> toggleRecoveryObservations = new LinkedHashMap<>();
+    private final List<Map<String, Object>> visibilityClicks = new ArrayList<>();
+    private final Map<String, Map<String, Object>> visibilityReturns = new LinkedHashMap<>();
+    private Map<String, Object> visibilityResize = Map.of();
+    private int visibilityAccentBefore;
+    private LayoutPlanner.Side visibilitySideBefore;
+    private boolean visibilitySeparateBefore;
 
     private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
     private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
@@ -137,9 +146,255 @@ public final class PackagedVisualClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
                 initializations.merge(event.getScreen(), 1, Integer::sum));
-        if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
+        if (worldVisibleOnly) worldVisibilityScenarios(); else if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
         if (guideOnly) steps.removeIf(step -> !List.of("bootstrap", "item-guide", "server-summary").contains(step.group()));
         manifest();
+    }
+
+    private void worldVisibilityScenarios() {
+        step("bootstrap", "Prepare the world-visible public fixture", () -> { resize(1000, 750, 3); command("prepare"); },
+                () -> serverAt("prepared") && mc.screen == null && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+                "The approved real Storage/EMI fixture; no fill, brewing or source-rule baseline is repeated.", 120_000);
+        step("bootstrap", "Allow the original world and notifications to settle", () -> quietStarted = System.nanoTime(),
+                () -> System.nanoTime() - quietStarted >= 20_000_000_000L && mc.screen == null,
+                null, "Ordinary rendering of the fresh world; no pixels or notifications are altered.");
+        step("bootstrap", "Keep the camera fixed for the compact world reference", () -> key("t"),
+                () -> mc.screen instanceof ChatScreen,
+                "world-00-compact-reference", "Original world reference with native empty chat releasing the cursor; not a menu-interaction pass or a fabricated backdrop.");
+        step("bootstrap", "Record the normal world reference with the same camera", () -> resize(1400, 900, 2),
+                () -> mc.screen instanceof ChatScreen && mc.getWindow().getGuiScale() == 2,
+                "world-00-normal-reference", "Original normal world framebuffer; native chat prevents resize cursor warps from rotating the camera.");
+        step("bootstrap", "Close the native reference-only chat", () -> key("Escape"),
+                () -> mc.screen == null, null, "Native keyboard close; no direct screen or camera setter is used for the reference.");
+        step("world-normal", "Open real Storage for visibility and input checks", () -> command("storage"), this::storageReady,
+                null, "Actual native Storage screen; IIM must keep its same instance, menu, queries and inventory.");
+        step("world-normal", "Keep EMI's actual query observable", () -> edit(emiSearchBounds(), "diamond"),
+                () -> emiSearchText().equals("diamond") && !emiSearchFocused(), null, "The exact overlay stays loaded and enabled.");
+        step("world-normal", "Leave the native Storage search focused", () -> editFocused(storageBounds("chestSearchBounds"), "iron"),
+                () -> storageQuery().equals("iron") && storageSettled() && storageInputFocused(), null, "Native input enters the controlled query.");
+        step("world-normal", "Open IIM without the toggle character entering search", () -> { retainStorage(); altR(); },
+                () -> visibilityReady() && iimEditor().isFocused() && iimEditor().getValue().isEmpty(), null,
+                "The recent Alt+R fix must still own its command character before ordinary typing starts.");
+        visibilityViews("normal", false);
+        step("world-resize", "Resize the open card without replacing Storage", () -> resize(1000, 750, 3),
+                this::visibilityResizeReady, null, "The open menu reflows to compact size while retaining the original native screen, session and inventory.");
+        visibilityViews("compact", true);
+        step("world-return", "Collapse through the actual compact header control", () -> visibilityClick("Collapse / return"),
+                () -> !expanded() && visibilityContext(), "world-compact-native-return",
+                "Original Storage and EMI are restored by a physical click at the new header hitbox.");
+        step("server-summary", "Verify inventory after only visibility and input navigation", () -> command("verify_storage"),
+                () -> replyAfterCommand() && serverStatus.storage(), null, "Independent server item/component conservation; no crafting output or loot is created.");
+        step("server-summary", "Finish the bounded-world visibility scope", () -> command("finish"),
+                () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+                "Previous fill recovery, Protein, source rules and performance results retain their original JAR/run identities.");
+    }
+
+    private void visibilityViews(String size, boolean compact) {
+        String group = "world-" + size;
+        step(group, "Search items in the " + size + " card", () -> searchIim("minecraft:oak_planks"),
+                () -> visibilityReady() && iimEditor().getValue().equals("minecraft:oak_planks") && match("minecraft:oak_planks") >= 0,
+                "world-" + size + "-items", "Actual search/input view with the original world visible outside the centered card.");
+        step(group, "Click the active result at " + size + " size", () -> select("minecraft:oak_planks"),
+                () -> visibilityReady() && selected("minecraft:oak_planks") && recipeIndex("minecraft:oak_planks") >= 0,
+                null, "Physical item hitbox at the current panel position.");
+        step(group, "Choose the active recipe at " + size + " size", () -> chooseRecipe("minecraft:oak_planks"),
+                () -> visibilityReady() && displayedRecoveryRecipe(), null, "The original active recipe is displayed; no fill is attempted on Storage.");
+        if (!compact) {
+            step(group, "Return from the selected recipe before reopening", this::altR,
+                    () -> !expanded() && visibilityContext(), null, "Recent toggle ownership must preserve the native query and selected IIM recipe.");
+            step(group, "Reopen the retained recipe in the bounded card", this::altR,
+                    () -> {
+                        if (!visibilityReady() || !displayedRecoveryRecipe()) return false;
+                        recordVisibilityReturn("normal-recipe", "minecraft:oak_planks"); return true;
+                    }, "world-normal-recipes", "Saved query and selected recipe survive Alt+R; actual world margins are retained.");
+        } else {
+            step(group, "Read the compact recipe without losing world margins", () -> {},
+                    () -> visibilityReady() && displayedRecoveryRecipe(), "world-compact-recipes",
+                    "Compact recipe text, ingredient/output icons and manual-transfer control remain in their local card.");
+        }
+        step(group, "Keep a click in the visible world margin modal at " + size + " size", () -> {
+            Rect b = bounds(); double x = b.x() / 2.0, y = mc.screen.height / 2.0;
+            visibilityClicks.add(Map.of("control", "outside-card", "gui_x", x, "gui_y", y,
+                    "panel_bounds", b, "gui_scale", mc.getWindow().getGuiScale(), "menu_id", mc.player.containerMenu.containerId,
+                    "input", "physical native mouse click"));
+            click(x, y);
+        }, () -> visibilityReady() && displayedRecoveryRecipe(), null,
+                "A physical click outside the card cannot reach the hidden native menu or open an EMI screen.");
+        step(group, "Search the known public Guide item at " + size + " size", () -> searchIim("minecraft:totem_of_undying"),
+                () -> visibilityReady() && match("minecraft:totem_of_undying") >= 0, null, "Existing enabled-source evidence supplies the readable Guide example.");
+        step(group, "Select the Guide item at " + size + " size", () -> select("minecraft:totem_of_undying"),
+                () -> visibilityReady() && selected("minecraft:totem_of_undying"), null, "The actual item hitbox opens recipes/uses.");
+        step(group, "Open How to get through its rendered control at " + size + " size", () -> visibilityClick("How to get this item"),
+                () -> visibilityReady() && guideReady() && selected("minecraft:totem_of_undying"), null,
+                "Real permission-filtered server sources, without changing source policy or rerunning rule-editor checks.");
+        step(group, "Filter the Guide through native input at " + size + " size", () -> searchIim("evoker"),
+                this::visibleEvokerGuide, compact ? null : "world-normal-guide",
+                "The actual Guide filter and Evoker source remain readable while the surrounding live world stays visible.");
+        if (compact) {
+            step(group, "Return from the filtered compact Guide", this::altR,
+                    () -> !expanded() && visibilityContext(), null, "Keep the Guide filter and selected item when returning to Storage.");
+            step(group, "Reopen the filtered compact Guide without an appended r", this::altR,
+                    () -> {
+                        if (!visibleEvokerGuide()) return false;
+                        recordVisibilityReturn("compact-guide", "evoker"); return true;
+                    }, "world-compact-guide", "The retained evoker filter exercises the recent toggle fix in the Guide editor as well.");
+        }
+        step(group, "Change the existing toolbar color at " + size + " size", () -> {
+            visibilityAccentBefore = ClientPreferences.INSTANCE.accent(); visibilityClick("Change button color");
+        }, () -> visibilityReady() && ClientPreferences.INSTANCE.accent() != visibilityAccentBefore && visibilityPreferencesSaved(),
+                null, "Native palette button click changes and saves only this disposable client's appearance preference.");
+        step(group, "Change the safe-side preference at " + size + " size", () -> {
+            visibilitySideBefore = ClientPreferences.INSTANCE.side(); visibilityClick("Prefer the other side");
+        }, () -> visibilityReady() && ClientPreferences.INSTANCE.side() != visibilitySideBefore && visibilityPreferencesSaved(),
+                null, "The preference changes without moving the uncertified Storage screen or covering its controls.");
+        step(group, "Exercise the separate-view control at " + size + " size", () -> {
+            visibilitySeparateBefore = bool(session(), "forceSeparate"); visibilityClick("Toggle a larger separate recipe view");
+        }, () -> visibilityReady() && bool(session(), "forceSeparate") != visibilitySeparateBefore && visibleEvokerGuide(),
+                "world-" + size + "-preferences", "Actual toolbar configuration stays in the bounded card. There is no separate IIM configuration screen.");
+        step(group, "Open full Details through the " + size + " hitbox", () -> visibilityClick("Read full status"),
+                () -> visibilityReady() && detailsReadable(false), compact ? null : "world-normal-details",
+                "Complete status and controls use the same bounded surface, with opaque local text backing.");
+        if (compact) {
+            step(group, "Scroll compact Details using the physical wheel", () -> {
+                priorScroll = (Integer) read(panel(), "detailsScroll"); Rect area = (Rect) read(panel(), "detailArea");
+                movePointer(area.x() + area.width() / 2.0, area.y() + area.height() / 2.0); enqueue("click", "5");
+            }, () -> visibilityReady() && detailsReadable(false) && (Integer) read(panel(), "detailsScroll") > priorScroll,
+                    null, "Native wheel input moves the real full-text view; clipped text is not treated as complete.");
+            step(group, "Reach the final compact Details line", () -> key("End"),
+                    () -> visibilityReady() && detailsReadable(true), "world-compact-details",
+                    "The last wrapped line remains accessible; the original world remains visible around the smaller card.");
+        }
+        step(group, "Return from full Details at " + size + " size", () -> key("Escape"),
+                () -> visibilityReady() && !bool(panel(), "details") && visibleEvokerGuide(), null, "Escape restores the selected item and filtered Guide.");
+        step(group, "Return to recipes through the " + size + " Guide Back control", () -> visibilityClick("Return to recipes and uses"),
+                () -> visibilityReady() && !bool(panel(), "guide") && selected("minecraft:totem_of_undying"), null,
+                "Physical Back hit testing preserves the original native menu.");
+    }
+
+    private boolean visibilityContext() {
+        require(emiSearchText().equals("diamond"), "Visibility navigation changed the native EMI query");
+        return focusParentIntact();
+    }
+
+    private boolean visibilityReady() {
+        if (!expanded() || !separate()) return false;
+        Rect b = bounds(); int w = mc.screen.width, h = mc.screen.height;
+        require(b.x() >= w / 8 && w - b.right() >= w / 8 && b.y() >= 6 && h - b.bottom() >= 6
+                        && b.width() <= 392 && b.height() <= 360 && b.height() >= 222,
+                "The separate IIM card does not preserve readable world margins: " + b);
+        require(Math.abs(b.x() - (w - b.right())) <= 1 && Math.abs(b.y() - (h - b.bottom())) <= 1,
+                "The separate card is not centered after reflow");
+        return visibilityContext();
+    }
+
+    private boolean visibilityResizeReady() {
+        if (!expanded() || mc.getWindow().getGuiScale() != 3 || !storageSettled()) return false;
+        require(mc.screen == retained.screen() && mc.player.containerMenu.containerId == retained.menuId()
+                        && storageNumber("session") == retained.storageSession() && storageQuery().equals(retained.query())
+                        && storageNumber("firstSlot") == retained.firstSlot() && storageBoolean("chestDrawerOpen") == retained.drawer()
+                        && inventorySnapshot().equals(retained.inventory()) && carriedEmpty() && emiSearchText().equals("diamond"),
+                "Resizing the open IIM card changed native Storage context");
+        if (visibilityResize.isEmpty()) {
+            visibilityResize = Map.of("same_original_screen_and_menu", true, "native_queries_and_inventory_preserved", true,
+                    "initializations_before", retained.initCount(), "initializations_after", initializations.getOrDefault(mc.screen, 0),
+                    "menu_id", mc.player.containerMenu.containerId, "gui_scale", mc.getWindow().getGuiScale());
+            // Only the explicitly requested native resize may reset the layout lifecycle baseline.
+            retainStorage();
+        }
+        return visibilityReady();
+    }
+
+    private boolean visibleEvokerGuide() {
+        return visibilityReady() && guideReady() && !bool(panel(), "details") && selected("minecraft:totem_of_undying")
+                && iimEditor().getValue().equals("evoker") && ClientGuide.INSTANCE.sources("evoker").stream().anyMatch(
+                source -> source.kind().equals("mob") && source.sourceId().equals("minecraft:entities/evoker"));
+    }
+
+    private void visibilityClick(String prefix) {
+        for (Object hit : (List<?>) read(panel(), "hits")) if (((String) read(hit, "tooltip")).startsWith(prefix)) {
+            Rect box = (Rect) read(hit, "box");
+            visibilityClicks.add(Map.of("control", prefix, "rendered_hitbox", box, "panel_bounds", bounds(),
+                    "gui_scale", mc.getWindow().getGuiScale(), "menu_id", mc.player.containerMenu.containerId,
+                    "input", "physical native mouse click"));
+            click(box); return;
+        }
+        throw new IllegalStateException("The visible IIM control is missing: " + prefix);
+    }
+
+    private boolean visibilityPreferencesSaved() {
+        if ((Integer) read(ClientPreferences.INSTANCE, "saveIn") != 0) return false;
+        try {
+            Map<?, ?> saved = JSON.fromJson(Files.readString((Path) read(ClientPreferences.INSTANCE, "file")), Map.class);
+            return ClientPreferences.INSTANCE.side().name().equals(saved.get("preferredSide"))
+                    && String.format("#%06X", ClientPreferences.INSTANCE.accent() & 0xFFFFFF).equals(saved.get("buttonColor"));
+        } catch (Exception error) { throw new IllegalStateException("Cannot observe saved disposable client preferences", error); }
+    }
+
+    private void recordVisibilityReturn(String name, String query) {
+        require(iimEditor().getValue().equals(query) && ((Set<?>) read(session(), "toggleKeys")).isEmpty()
+                        && ((Set<?>) read(session(), "blockedKeys")).isEmpty(), "Alt+R changed the query or retained a key");
+        visibilityReturns.putIfAbsent(name, Map.of("query", query, "selected_item", stackId((ItemStack) read(panel(), "selected")),
+                "guide", bool(panel(), "guide"), "menu_id", mc.player.containerMenu.containerId, "owned_keys_released", true,
+                "native_context_intact", visibilityContext(), "gui_scale", mc.getWindow().getGuiScale()));
+    }
+
+    private Map<String, Object> visibilityEvidence() {
+        return Map.of("scope", "Actual world-visible IIM item, recipe, Guide, Details and toolbar preference views at normal/compact sizes",
+                "clicks", visibilityClicks, "alt_r_returns", visibilityReturns, "open_resize", visibilityResize,
+                "configuration_audit", "In-game appearance controls are existing toolbar buttons. Other settings are config files and the vanilla Controls binding; IIM registers no separate configuration screen.",
+                "server_disclosure_policy_changed", false, "recipe_fill_or_brewing_executed", false,
+                "new_source_rule_validation_executed", false, "native_storage_screen_modified", false);
+    }
+
+    private Map<String, Object> observeVisibleWorld(NativeImage image, String name) throws Exception {
+        if (name.startsWith("world-00-")) return Map.of("role", "world-reference", "passed", true,
+                "camera_kept_fixed_with_native_chat", mc.screen instanceof ChatScreen,
+                "gui_scale", mc.getWindow().getGuiScale());
+        if (!expanded()) return Map.of("role", "native-return", "passed", true, "iim_expanded", false);
+        Rect b = bounds(); int guiWidth = mc.getWindow().getGuiScaledWidth(), guiHeight = mc.getWindow().getGuiScaledHeight();
+        String reference = "world-00-" + (mc.getWindow().getGuiScale() == 2 ? "normal" : "compact") + "-reference.png";
+        Path referencePath = output.resolve(reference);
+        // The empty bookmark margin stays clear of EMI controls. Compare real
+        // world pixels here, not merely a geometry claim or color-count heuristic.
+        Rect sample = new Rect(8, Math.max(30, guiHeight / 3), Math.max(1, b.x() - 16),
+                Math.max(1, guiHeight - 30 - Math.max(30, guiHeight / 3)));
+        int total = 0, matched = 0; long difference = 0;
+        Set<Integer> originalColors = new java.util.HashSet<>();
+        try (InputStream input = Files.newInputStream(referencePath); NativeImage original = NativeImage.read(input)) {
+            require(original.getWidth() == image.getWidth() && original.getHeight() == image.getHeight(), "World reference dimensions differ");
+            int x0 = sample.x() * image.getWidth() / guiWidth, x1 = sample.right() * image.getWidth() / guiWidth;
+            int y0 = sample.y() * image.getHeight() / guiHeight, y1 = sample.bottom() * image.getHeight() / guiHeight;
+            for (int y = y0; y < y1; y += 2) for (int x = x0; x < x1; x += 2) {
+                int before = original.getPixelRGBA(x, y), after = image.getPixelRGBA(x, y), largest = 0;
+                originalColors.add(before);
+                for (int shift = 0; shift <= 16; shift += 8) {
+                    int delta = Math.abs((before >>> shift & 255) - (after >>> shift & 255));
+                    difference += delta; largest = Math.max(largest, delta);
+                }
+                total++; if (largest <= 8) matched++;
+            }
+        }
+        double match = total == 0 ? 0 : matched / (double) total;
+        boolean geometry = b.x() >= guiWidth / 8 && guiWidth - b.right() >= guiWidth / 8
+                && b.y() >= 6 && guiHeight - b.bottom() >= 6 && b.width() <= 392 && b.height() <= 360;
+        boolean hitsInside = ((List<?>) read(panel(), "hits")).stream().allMatch(hit -> {
+            Rect hitBox = (Rect) read(hit, "box");
+            return hitBox.x() >= b.x() && hitBox.y() >= b.y() && hitBox.right() <= b.right() && hitBox.bottom() <= b.bottom();
+        });
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("role", "bounded-iim"); result.put("passed", geometry && hitsInside && total > 1000 && originalColors.size() > 1 && match >= 0.85);
+        result.put("reference_file", reference); result.put("reference_sha256", sha256(referencePath));
+        result.put("panel_bounds", b); result.put("viewport_gui_width", guiWidth); result.put("viewport_gui_height", guiHeight);
+        result.put("uncovered_by_iim_card_fraction", 1 - b.width() * (double) b.height() / (guiWidth * guiHeight));
+        result.put("sample_gui_bounds", sample); result.put("sampled_original_world_pixels", total);
+        result.put("original_world_colors", originalColors.size()); result.put("world_pixel_match_fraction", match);
+        result.put("per_channel_match_tolerance", 8); result.put("minimum_world_match_fraction", 0.85);
+        result.put("mean_absolute_channel_difference", total == 0 ? 255 : difference / (total * 3.0));
+        result.put("current_rendered_hits_inside_card", hitsInside); result.put("world_pixels_modified_by_probe", false);
+        result.put("preferred_side", ClientPreferences.INSTANCE.side().name());
+        result.put("button_color", String.format("#%06X", ClientPreferences.INSTANCE.accent() & 0xFFFFFF));
+        result.put("force_separate", bool(session(), "forceSeparate"));
+        return result;
     }
 
     private void fillRecoveryScenarios() {
@@ -987,6 +1242,7 @@ public final class PackagedVisualClient {
         Path path = output.resolve(name + ".png");
         int width, height, distinct;
         boolean nonuniform = false;
+        Map<String, Object> worldObservation = Map.of();
         try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
             // Preserve the original first, even if a diagnostic or later state
             // accessor fails. A simple UI is not required to use many colors.
@@ -1001,9 +1257,14 @@ public final class PackagedVisualClient {
                 pixels: for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
                     if (image.getPixelRGBA(x, y) != first) { nonuniform = true; break pixels; }
             }
+            if (worldVisibleOnly) {
+                try { worldObservation = observeVisibleWorld(image, name); }
+                catch (Exception error) { worldObservation = Map.of("role", "observation-error", "passed", false, "reason", error.toString()); }
+            }
         }
         boolean dimensionsValid = width >= 320 && height >= 240;
-        boolean diagnosticsPassed = dimensionsValid && nonuniform && Files.size(path) > 0;
+        boolean diagnosticsPassed = dimensionsValid && nonuniform && Files.size(path) > 0
+                && (!worldVisibleOnly || Boolean.TRUE.equals(worldObservation.get("passed")));
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("file", path.getFileName().toString()); entry.put("scenario", scenario); entry.put("note", note);
         entry.put("failure_evidence", failureImage || !diagnosticsPassed); entry.put("original_framebuffer_capture", true);
@@ -1015,10 +1276,11 @@ public final class PackagedVisualClient {
         entry.put("captured_at_utc", Instant.now().toString()); entry.put("actions_run", property("iim.test.run"));
         entry.put("harness_commit", property("iim.test.commit")); entry.put("production_commit", property("iim.test.productionCommit"));
         entry.put("candidate_jar", property("iim.test.jarName")); entry.put("candidate_sha256", property("iim.packaged.expectedSha256"));
+        if (worldVisibleOnly) entry.put("world_visibility", worldObservation);
         entry.put("ui", uiEvidence()); captures.add(entry); manifest();
         System.out.println("IIM_PACKAGED_CAPTURE: " + path.getFileName() + " " + width + "x" + height + " sha256=" + entry.get("sha256"));
         if (!failureImage) require(diagnosticsPassed,
-                "Original framebuffer retained, but it is uniformly blank or has invalid dimensions; human review is required");
+                "Original framebuffer retained, but dimensions/content or world-reference comparison failed; inspect the recorded diagnostics");
     }
 
     private void stepPassed() {
@@ -1429,6 +1691,7 @@ public final class PackagedVisualClient {
         if (textOnly) data.put("text_snapshot", Map.of("original_notice", snapshotNotice, "complete_text", snapshotText,
                 "initial_guide_revision", snapshotRevision, "current_guide_revision", ClientGuide.INSTANCE.revision()));
         if (searchInputOnly) data.put("search_input", searchMetrics());
+        if (worldVisibleOnly) data.put("world_visibility", visibilityEvidence());
         if (fillRecoveryOnly) {
             data.put("focus_phase", focusBaseline ? "baseline" : "candidate");
             data.put("protein_executed", false); data.put("recipe_fill_executed", true);
@@ -1461,6 +1724,7 @@ public final class PackagedVisualClient {
             Files.writeString(output.resolve("packaged-manifest.json"), JSON.toJson(data), StandardCharsets.UTF_8);
             if (searchInputOnly) Files.writeString(output.resolve("search-input-metrics.json"), JSON.toJson(searchMetrics()), StandardCharsets.UTF_8);
             if (fillRecoveryOnly) Files.writeString(output.resolve("fill-recovery.json"), JSON.toJson(recoveryEvidence()), StandardCharsets.UTF_8);
+            if (worldVisibleOnly) Files.writeString(output.resolve("world-visibility.json"), JSON.toJson(visibilityEvidence()), StandardCharsets.UTF_8);
         }
         catch (Exception error) { throw new IllegalStateException("Cannot write packaged evidence manifest", error); }
     }

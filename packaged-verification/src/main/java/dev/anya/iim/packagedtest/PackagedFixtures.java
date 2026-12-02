@@ -381,7 +381,7 @@ public final class PackagedFixtures {
     }
 
     private boolean guideOnly() { return groups.equals("guide-only"); }
-    private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only") || groups.equals("search-input"); }
+    private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only") || groups.equals("search-input") || groups.equals("world-visible"); }
     private boolean fillRecoveryOnly() { return groups.equals("fill-recovery"); }
     private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly(); }
     private List<String> requiredChecks() { return fillRecoveryOnly() ? List.of("storage", "cursor_refusal", "fill")
