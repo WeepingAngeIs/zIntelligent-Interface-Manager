@@ -70,7 +70,9 @@ public final class PackagedVisualClient {
     private final Path output = Path.of(System.getProperty("iim.packaged.output", "build/evidence/packaged")).toAbsolutePath();
     private final String selectedGroups = System.getProperty("iim.packaged.groups", "all");
     private final boolean guideOnly = selectedGroups.equals("guide-only");
-    private final int expectedCaptures = guideOnly ? 3 : 13;
+    private final boolean focusOnly = selectedGroups.equals("focus");
+    private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
+    private final int expectedCaptures = focusOnly ? (focusBaseline ? 5 : 8) : guideOnly ? 3 : 13;
     private final long launched = System.nanoTime();
     private final List<Step> steps = new ArrayList<>();
     private final List<Map<String, Object>> results = new ArrayList<>();
@@ -102,7 +104,7 @@ public final class PackagedVisualClient {
     public PackagedVisualClient(IEventBus ignored) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
                 "The packaged client probe is restricted to its explicit free hosted fixture");
-        require(selectedGroups.equals("all") || guideOnly, "Unknown packaged scenario selection: " + selectedGroups);
+        require(selectedGroups.equals("all") || guideOnly || focusOnly, "Unknown packaged scenario selection: " + selectedGroups);
         try { Files.createDirectories(output); } catch (Exception error) { throw new IllegalStateException(error); }
         PackagedFixtures.setStatusReceiver(value -> {
             serverStatus = value; serverSequence++;
@@ -114,9 +116,147 @@ public final class PackagedVisualClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
                 initializations.merge(event.getScreen(), 1, Integer::sum));
-        scenarios();
+        if (focusOnly) focusScenarios(); else scenarios();
         if (guideOnly) steps.removeIf(step -> !List.of("bootstrap", "item-guide", "server-summary").contains(step.group()));
         manifest();
+    }
+
+    private void focusScenarios() {
+        step("bootstrap", "Prepare the isolated focus fixture", () -> {
+            resize(1400, 900, 2); command("prepare");
+        }, () -> serverAt("prepared") && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+                "Same exact public dependency fixture; no recipe filling or Protein scenario is executed.", 120_000);
+        step("bootstrap", "Allow normal startup notifications to expire", () -> quietStarted = System.nanoTime(),
+                () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null, "Unmodified original framebuffer captures.");
+
+        step("focus-storage", "Open actual Storage at compact scale", () -> { resize(1000, 750, 3); command("storage"); },
+                this::storageReady, null, "Actual native Storage screen at GUI scale three.");
+        step("focus-storage", "Leave the native Storage search focused", () -> editFocused(storageBounds("chestSearchBounds"), "iron"),
+                () -> storageQuery().equals("iron") && storageSettled() && storageInputFocused(), null,
+                "No Enter or synthetic focus changes: the real native search retains keyboard focus.");
+        step("focus-storage", "Open IIM from the focused Storage field", () -> { retainStorage(); altR(); },
+                () -> expanded() && separate() && storageContextIntact() && iimEditor().isFocused(), null,
+                "Unchanged production Alt+R; native screen/menu remain alive.");
+        step("focus-storage", "Type into IIM without changing Storage search", () -> replaceFocused("minecraft:stick"),
+                () -> focusParentIntact() && storageQuery().equals("iron") && iimEditor().getValue().equals("minecraft:stick")
+                        && match("minecraft:stick") >= 0,
+                "focus-01-storage-search-owned", "Actual compact IIM receives text while the native Storage query remains iron.");
+        step("focus-storage", "Return keyboard ownership to Storage", this::altR,
+                () -> !expanded() && storageContextIntact() && storageInputFocused(), null,
+                "Returning preserves the original focused native field.");
+        step("focus-storage", "Continue native typing without clicking again", () -> replaceFocused("gold"),
+                () -> storageQuery().equals("gold") && storageSettled() && storageInputFocused(),
+                "focus-02-storage-focus-restored", "Native search receives keyboard input immediately after IIM closes.");
+        step("focus-storage", "Confirm unchanged Storage inventory", () -> command("verify_storage"),
+                () -> replyAfterCommand() && serverStatus.storage(), null, "Item/component totals remain unchanged.");
+
+        step("focus-emi", "Open actual Storage at normal scale", () -> { resize(1400, 900, 2); command("storage"); },
+                this::storageReady, null, "Actual Storage and installed EMI remain enabled.");
+        step("focus-emi", "Leave EMI search focused before opening IIM", () -> editFocused(emiSearchBounds(), "diamond"),
+                () -> emiSearchFocused() && emiSearchText().equals("diamond"), null,
+                "Reproduces the previously unverified pre-focused EMI case using physical input.");
+        step("focus-emi", "Open IIM while EMI still has a focused search", () -> { retainStorage(); altR(); },
+                () -> expanded() && separate() && focusParentIntact() && iimEditor().isFocused(), null,
+                "The opener must work without clearing or disabling EMI's native field.");
+        step("focus-emi", "Keep IIM typing out of the hidden EMI field", () -> replaceFocused("minecraft:iron_ingot"),
+                () -> {
+                    focusParentIntact();
+                    require(emiSearchText().equals("diamond"), "IIM input changed the hidden EMI query: " + emiSearchText());
+                    return iimEditor().getValue().equals("minecraft:iron_ingot") && match("minecraft:iron_ingot") >= 0;
+                }, "focus-03-emi-search-isolated", "IIM owns key and character input; EMI's original diamond query is preserved.");
+        step("focus-emi", "Return to EMI's original focused search", this::altR,
+                () -> !expanded() && storageContextIntact() && emiSearchFocused() && emiSearchText().equals("diamond"), null,
+                "Native EMI focus remains available after the modal view closes.");
+        step("focus-emi", "Continue native EMI typing without another click", () -> type("x"),
+                () -> emiSearchText().equals("diamondx") && emiSearchFocused(),
+                "focus-04-emi-focus-restored", "Physical character input returns to EMI after IIM is closed.");
+        step("focus-emi", "Leave native EMI search normally", () -> key("Return"), () -> !emiSearchFocused(), null,
+                "The field is defocused only after the focus-restoration assertion has passed.");
+
+        step("focus-shortcuts", "Restore the unfiltered native EMI overlay", () -> { command("storage"); }, this::storageReady, null,
+                "Independent native context for hidden-overlay shortcut checks.");
+        step("focus-shortcuts", "Populate EMI underneath the IIM view", () -> edit(emiSearchBounds(), ""),
+                () -> emiSearchText().isEmpty() && !emiSearchFocused(), null, "Real EMI index remains enabled and unfiltered.");
+        step("focus-shortcuts", "Open the production IIM viewer", () -> { retainStorage(); altR(); },
+                () -> expanded() && separate() && focusParentIntact(), null, "No direct invocation of an IIM key or click handler.");
+        step("focus-shortcuts", "Search and leave the IIM editor", () -> searchIim("minecraft:iron_ingot"),
+                () -> match("minecraft:iron_ingot") >= 0 && !iimEditor().isFocused(), null, "Enter returns keyboard navigation to IIM.");
+        step("focus-shortcuts", "Press R over an occupied hidden EMI position", () -> {
+            Rect b = bounds(); movePointer(b.right() - 52, b.y() + 57); key("r");
+        }, () -> focusParentIntact() && selected("minecraft:iron_ingot") && !bool(panel(), "uses"), null,
+                "Same normal-scale overlay position that intercepted the earlier Get click; native EMI must not open another screen.");
+        step("focus-shortcuts", "Keep uses and guide keys inside IIM", () -> key("u"),
+                () -> focusParentIntact() && bool(panel(), "uses"), null, "Actual U key remains owned by IIM.");
+        step("focus-shortcuts", "Show the actual server guide with G", () -> key("g"),
+                () -> focusParentIntact() && guideReady() && emiSearchText().isEmpty(),
+                "focus-05-shortcuts-and-normal-footer", "R/U/G keep the native Storage context and populated EMI query intact.");
+        if (!focusBaseline) {
+            step("text-normal", "Open complete status text with F1", () -> key("F1"),
+                    () -> focusParentIntact() && detailsReadable(false), "text-06-normal-full-details",
+                    "The full real server notice and controls are accessible, with no silently dropped characters.");
+            step("text-normal", "Escape returns from details to the guide", () -> key("Escape"),
+                    () -> expanded() && !bool(panel(), "details") && guideReady(), null, "Details do not close the native menu or IIM.");
+            step("text-compact", "Recalculate the open guide at compact scale", () -> resize(1000, 750, 3),
+                    () -> expanded() && guideReady() && mc.getWindow().getGuiScale() == 3 && statusReadable(),
+                    "text-07-compact-wrapped-footer", "Bounded footer wrapping plus a visible Details control; native slots are not moved by IIM.");
+            step("text-compact", "Open full details through the actual button", () -> clickHit("Read full status"),
+                    () -> detailsReadable(false), null, "Physical click hits the rendered Details control.");
+            step("text-compact", "Reach the end of full details by keyboard", () -> key("End"),
+                    () -> detailsReadable(true), "text-08-compact-details-end",
+                    "The last wrapped line is reachable at compact scale; the whole text is retained without clipping.");
+            step("text-compact", "Return to the start and back to the guide", () -> { key("Home"); key("Escape"); },
+                    () -> expanded() && !bool(panel(), "details") && guideReady(), null, "Details navigation preserves the selected item and native context.");
+        }
+        step("server-summary", "Confirm focused checks conserved the actual inventory", () -> command("verify_storage"),
+                () -> replyAfterCommand() && serverStatus.storage(), null, "No fill or brewing command is permitted in this scope.");
+        step("server-summary", "Finish only the focus server scope", () -> command("finish"),
+                () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+                "Earlier green fill/brewing results are reused with their original JAR identity, not rerun or relabeled.");
+    }
+
+    private void replaceFocused(String value) { key("ctrl+a"); key("BackSpace"); type(value); }
+    private void editFocused(Rect area, String value) { click(area); replaceFocused(value); }
+    private EditBox iimEditor() { return (EditBox) read(panel(), bool(panel(), "guide") ? "guideSearch" : "search"); }
+    private boolean storageInputFocused() { return ((EditBox) read(mc.screen, "input")).isFocused(); }
+    private boolean focusParentIntact() {
+        require(retained != null && mc.screen == retained.screen(), "IIM keyboard input escaped to another screen: " + state());
+        return storageContextIntact();
+    }
+    private void clickHit(String prefix) {
+        for (Object hit : (List<?>) read(panel(), "hits")) if (((String) read(hit, "tooltip")).startsWith(prefix)) {
+            click((Rect) read(hit, "box")); return;
+        }
+        throw new IllegalStateException("The rendered control is missing: " + prefix);
+    }
+    private boolean statusReadable() {
+        Rect area = (Rect) read(panel(), "statusTextBounds");
+        List<?> lines = (List<?>) read(panel(), "statusVisible");
+        require(!lines.isEmpty() && lines.size() <= 2 && area.height() >= lines.size() * mc.font.lineHeight,
+                "Footer rows exceed their reserved height");
+        for (Object line : lines) require(mc.font.width((net.minecraft.util.FormattedCharSequence) line) <= area.width(),
+                "A visible footer line exceeds its reserved width");
+        Rect details = (Rect) read(panel(), "statusDetailsBounds");
+        require(!area.intersects(details) && bounds().contains(details.x(), details.y())
+                && details.right() <= bounds().right() && details.bottom() <= bounds().bottom(), "Details control overlaps the footer text or viewport");
+        return true;
+    }
+    private boolean detailsReadable(boolean atEnd) {
+        if (!bool(panel(), "details")) return false;
+        Rect area = (Rect) read(panel(), "detailArea");
+        List<?> lines = (List<?>) read(panel(), "detailLines");
+        StringBuilder reconstructed = new StringBuilder();
+        for (Object value : lines) {
+            var line = (net.minecraft.util.FormattedCharSequence) value;
+            require(mc.font.width(line) <= area.width(), "A details line exceeds the available width");
+            line.accept((index, style, codePoint) -> { reconstructed.appendCodePoint(codePoint); return true; });
+        }
+        String complete = (String) read(panel(), "detailsFullText");
+        require(reconstructed.toString().replaceAll("\\s+", "").equals(complete.replaceAll("\\s+", "")),
+                "Wrapped details discarded some of the actual text");
+        int scroll = (Integer) read(panel(), "detailsScroll"), rows = (Integer) read(panel(), "detailVisibleRows");
+        require(rows > 0 && rows * (mc.font.lineHeight + 1) <= area.height(), "Details rows overlap controls");
+        require(scroll >= 0 && scroll <= Math.max(0, lines.size() - rows), "Details scroll is outside the complete text");
+        return !atEnd || scroll == Math.max(0, lines.size() - rows);
     }
 
     private void scenarios() {
@@ -438,7 +578,8 @@ public final class PackagedVisualClient {
     private void complete() {
         long successfulCaptures = captures.stream().filter(entry -> !Boolean.TRUE.equals(entry.get("failure_evidence"))).count();
         boolean serverPassed = serverStatus != null && serverStatus.finished() && !serverStatus.failed()
-                && serverStatus.sources() && (guideOnly || serverStatus.storage() && serverStatus.fill() && serverStatus.brew());
+                && (focusOnly ? serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
+                : serverStatus.sources() && (guideOnly || serverStatus.storage() && serverStatus.fill() && serverStatus.brew()));
         if (successfulCaptures != expectedCaptures || !serverPassed) failures.add(Map.of("group", "completion", "step", "coverage",
                 "reason", "Expected " + expectedCaptures + " successful original captures and the " + selectedGroups
                         + " server assertions; captures=" + successfulCaptures
@@ -749,6 +890,21 @@ public final class PackagedVisualClient {
             ui.put("carried_item", stackId(mc.player.containerMenu.getCarried())); ui.put("carried_count", mc.player.containerMenu.getCarried().getCount());
         }
         if (panel() != null) {
+            if (focusOnly) {
+                ui.put("iim_editor_focused", iimEditor().isFocused());
+                ui.put("iim_editor_value", iimEditor().getValue());
+                if (!focusBaseline) {
+                    ui.put("details_visible", bool(panel(), "details"));
+                    ui.put("footer_text_bounds", read(panel(), "statusTextBounds"));
+                    ui.put("footer_details_bounds", read(panel(), "statusDetailsBounds"));
+                    if (bool(panel(), "details")) {
+                        ui.put("details_text", read(panel(), "detailsFullText"));
+                        ui.put("details_scroll", read(panel(), "detailsScroll"));
+                        ui.put("details_visible_rows", read(panel(), "detailVisibleRows"));
+                        ui.put("details_total_rows", ((List<?>) read(panel(), "detailLines")).size());
+                    }
+                }
+            }
             ui.put("selected_item", stackId((ItemStack) read(panel(), "selected"))); ui.put("guide_visible", bool(panel(), "guide"));
             if (expanded() && !bool(panel(), "guide") && !((ItemStack) read(panel(), "selected")).isEmpty() && !recipes().isEmpty()) {
                 DisplayRecipe recipe = currentRecipe();
@@ -765,6 +921,7 @@ public final class PackagedVisualClient {
         catch (RuntimeException absent) { ui.put("emi_search_observation", absent.toString()); }
         if (mc.screen != null && mc.screen.getClass().getName().equals(STORAGE_SCREEN)) {
             ui.put("storage_query", storageQuery()); ui.put("storage_first_slot", storageNumber("firstSlot"));
+            if (focusOnly) ui.put("storage_search_focused", storageInputFocused());
             ui.put("storage_session", storageNumber("session")); ui.put("storage_drawer_open", storageBoolean("chestDrawerOpen"));
             ui.put("storage_main_bounds", storageBounds("emiMainBounds"));
             ui.put("storage_retired", bool(mc.screen, "retired")); ui.put("storage_cleaned", bool(mc.screen, "cleaned"));
@@ -784,6 +941,7 @@ public final class PackagedVisualClient {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("format", 1); data.put("status", status); data.put("scope", "targeted actual packaged-JAR integration fixture: " + selectedGroups);
         data.put("scenario_selection", selectedGroups);
+        if (focusOnly) { data.put("focus_phase", focusBaseline ? "baseline" : "candidate"); data.put("protein_and_fill_executed", false); }
         data.put("current_run_groups", steps.stream().map(Step::group).distinct().toList());
         if (guideOnly) data.put("earlier_evidence_reused", Map.of("actions_run", PRIOR_PACKAGED_RUN,
                 "harness_commit", "26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb", "original_captures", 10,

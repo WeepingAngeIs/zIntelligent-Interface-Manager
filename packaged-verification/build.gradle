@@ -12,6 +12,7 @@ repositories { mavenCentral() }
 // source output. The previously emitted, hash-checked IIM JAR is compile-only
 // here and is loaded by NeoForge from each disposable runtime's mods directory.
 def candidateIdentity = new groovy.json.JsonSlurper().parse(file('candidate.json'))
+def focusIdentity = file('focus.json').exists() ? new groovy.json.JsonSlurper().parse(file('focus.json')) : [phase: 'candidate']
 if (!(candidateIdentity.sha256 ==~ /[0-9a-f]{64}/)) throw new GradleException('An exact candidate SHA-256 is required')
 def candidate = file("inputs/candidate/${candidateIdentity.filename}")
 dependencies { compileOnly files(candidate) }
@@ -44,6 +45,7 @@ neoForge {
             systemProperty 'iim.packagedTest', 'true'
             systemProperty 'iim.packaged.profile', 'storage-emi-jei-cobblemon'
             systemProperty 'iim.packaged.groups', providers.gradleProperty('packagedGroups').getOrElse('all')
+            systemProperty 'iim.focus.phase', focusIdentity.phase
             systemProperty 'iim.packaged.expectedSha256', candidateIdentity.sha256
             systemProperty 'iim.packaged.output', project.file('../build/evidence/packaged').absolutePath
             systemProperty 'iim.test.commit', providers.gradleProperty('testCommit').getOrElse('unspecified')

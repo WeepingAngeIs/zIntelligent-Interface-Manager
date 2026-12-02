@@ -81,7 +81,7 @@ public final class PackagedFixtures {
     public PackagedFixtures(IEventBus modBus) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
             "Packaged verification is restricted to the explicitly authorized hosted run");
-        require(groups.equals("all") || groups.equals("guide-only"), "Unknown packaged verification scope: " + groups);
+        require(groups.equals("all") || groups.equals("guide-only") || focusOnly(), "Unknown packaged verification scope: " + groups);
         verifyRuntimeJar();
         modBus.addListener(this::packs);
         modBus.addListener(this::network);
@@ -132,6 +132,8 @@ public final class PackagedFixtures {
                 // A native crafting screen may host the guide without executing its fill scenario.
                 require(!guideOnly() || name.equals("prepare") || name.equals("craft") || name.equals("finish"),
                     "Command is outside the guide-only verification scope: " + name);
+                require(!focusOnly() || List.of("prepare", "storage", "verify_storage", "finish").contains(name),
+                    "Focus/text scope must not repeat recipe fill or Protein checks: " + name);
                 action.accept(player); return 1;
             }
             catch (RuntimeException error) { fail(player, name, error); return 0; }
@@ -152,7 +154,7 @@ public final class PackagedFixtures {
         // Invoke the actual block's normal placement callback: beta.9 establishes ownership here.
         storageBlock.setPlacedBy(level, STORAGE, level.getBlockState(STORAGE), player, new ItemStack(storageBlock));
         level.setBlock(TABLE, Blocks.CRAFTING_TABLE.defaultBlockState(), 3);
-        level.setBlock(BREWING, Blocks.BREWING_STAND.defaultBlockState(), 3);
+        if (!focusOnly()) level.setBlock(BREWING, Blocks.BREWING_STAND.defaultBlockState(), 3);
         Container cube = storageContainer(player);
         require(cube.getContainerSize() == 216, "Expected the actual 216-slot UwU Storage Cube");
         cube.clearContent();
@@ -160,7 +162,7 @@ public final class PackagedFixtures {
         cube.setItem(2, new ItemStack(Items.APPLE, 8)); cube.setItem(3, new ItemStack(Items.REDSTONE, 64));
         cube.setItem(4, new ItemStack(Items.BLAZE_POWDER, 4)); cube.setItem(170, new ItemStack(Items.GOLD_INGOT, 9));
         cube.setChanged();
-        stand(player).clearContent();
+        if (!focusOnly()) stand(player).clearContent();
         player.teleportTo(0.5, 64, -2.5); player.setYRot(0); player.setXRot(8);
         level.setDayTime(6000); level.setWeatherParameters(0, 6000, false, false);
         player.getInventory().clearContent();
@@ -169,9 +171,11 @@ public final class PackagedFixtures {
         player.getInventory().setItem(2, new ItemStack(Items.IRON_INGOT, 16));
         player.getInventory().setItem(3, new ItemStack(Items.STICK, 32));
         player.getInventory().setItem(4, new ItemStack(Items.DIAMOND, 12));
-        player.getInventory().setItem(6, new ItemStack(requiredItem("cobblemon:pp_up")));
-        player.getInventory().setItem(7, new ItemStack(requiredItem("cobblemon:kelpsy_berry")));
-        player.getInventory().setItem(8, new ItemStack(Items.BLAZE_POWDER));
+        if (!focusOnly()) {
+            player.getInventory().setItem(6, new ItemStack(requiredItem("cobblemon:pp_up")));
+            player.getInventory().setItem(7, new ItemStack(requiredItem("cobblemon:kelpsy_berry")));
+            player.getInventory().setItem(8, new ItemStack(Items.BLAZE_POWDER));
+        }
         selectEmptyHand(player);
         player.awardRecipes(List.of(player.server.getRecipeManager().byKey(ResourceLocation.parse("minecraft:oak_planks")).orElseThrow()));
         player.inventoryMenu.broadcastChanges();
@@ -283,7 +287,7 @@ public final class PackagedFixtures {
             fail(player, "server_watch", new IllegalStateException("The isolated packaged fixture exceeded its eight-minute server watchdog"));
             return;
         }
-        if (!session.sourceCheckAttempted && ServerCatalog.isReady(player.server) && ItemGuideService.isReady(player.server)) {
+        if (!focusOnly() && !session.sourceCheckAttempted && ServerCatalog.isReady(player.server) && ItemGuideService.isReady(player.server)) {
             session.sourceCheckAttempted = true;
             try { validateSources(player); }
             catch (RuntimeException error) { fail(player, "source_verification", error); }
@@ -330,7 +334,7 @@ public final class PackagedFixtures {
     }
     private void finish(ServerPlayer player) {
         current(player);
-        boolean requiredPassed = session.sources && (guideOnly() || session.storage && session.fill && session.brew);
+        boolean requiredPassed = focusOnly() ? session.storage : session.sources && (guideOnly() || session.storage && session.fill && session.brew);
         if (!requiredPassed) {
             session.failed = true;
             session.failures.add("finish: one or more required server checks did not pass for scope " + groups);
@@ -340,13 +344,15 @@ public final class PackagedFixtures {
             : "Required packaged server checks passed for scope " + groups + "; screenshots remain separate actual client evidence");
         if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: scope=" + groups + " storage=" + session.storage + " fill=" + session.fill
             + " brew=" + session.brew + " sources=" + session.sources + " failures=" + session.failures);
+        else if (focusOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=focus; actual Storage inventory conserved; fill=false brew=false sources=false; earlier green checks reused separately");
         else if (guideOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-only; exact delivered JAR; actual enabled evoker source"
             + " and original disabled Pasture rule; runtime Protein description checked; storage=false fill=false brew=false sources=true");
         else System.out.println("IIM_PACKAGED_SERVER_PASS: scope=all; exact delivered JAR; actual Storage, native fill, Protein brew, enabled/disabled sources");
     }
 
     private boolean guideOnly() { return groups.equals("guide-only"); }
-    private List<String> requiredChecks() { return guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
+    private boolean focusOnly() { return groups.equals("focus"); }
+    private List<String> requiredChecks() { return focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
     private void verifyRuntimeJar() {
         String expected = System.getProperty("iim.packaged.expectedSha256");
@@ -397,9 +403,9 @@ public final class PackagedFixtures {
         report.put("tested_flags", Map.of("storage", session.storage, "fill", session.fill, "brew", session.brew, "sources", session.sources));
         report.put("check_outcomes", Map.of(
             "storage", guideOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
-            "fill", guideOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
-            "brew", guideOnly() ? "not_executed" : session.brew ? "passed" : "not_passed",
-            "sources", session.sources ? "passed" : "not_passed"));
+            "fill", guideOnly() || focusOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
+            "brew", guideOnly() || focusOnly() ? "not_executed" : session.brew ? "passed" : "not_passed",
+            "sources", focusOnly() ? "not_executed" : session.sources ? "passed" : "not_passed"));
         report.put("reference_scope", "Original November 11 Pasture rule in a fresh hosted world; not a claim about live-pack installation");
         report.put("actual_storage_block", "anyastorage:uwu_cube"); report.put("actual_storage_class", "dev.anya.storage.StoreMenu");
         report.put("brew_inputs_inserted_by_client", session.brewStartedTick >= 0); report.put("headless_results_are_not_screenshots", true);

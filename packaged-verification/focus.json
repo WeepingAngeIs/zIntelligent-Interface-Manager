@@ -1,0 +1,9 @@
+{
+  "phase": "baseline",
+  "candidate_source": "pinned",
+  "baseline_commit": "ad52b5bf45717fd62bcd06cd3353a6d0945defd3",
+  "green_run": 46813246044,
+  "green_jar_artifact": "IIM-tested-packaged-46813246044",
+  "green_evidence_artifact": "IIM-packaged-evidence-ad52b5bf45717fd62bcd06cd3353a6d0945defd3",
+  "scope": "Text readability and keyboard focus with exact existing Storage/EMI fixture; no Protein or fill execution"
+}
