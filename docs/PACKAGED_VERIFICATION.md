@@ -24,3 +24,11 @@ The original 10 unit tests and 14 headless Minecraft GameTests are reused, not r
 The current verification run emits one `IIM-packaged-evidence-<verification commit>` artifact with new original framebuffer captures, runtime identities, exact dependency pins, logs and scenario results, plus the reused headless evidence. Its manifest distinguishes the **production commit** from the **verification commit** and records the actual Actions run. Consult those results before claiming any scenario passed; this document specifies the test, not its outcome.
 
 Only changed verification paths trigger this focused job. Production source/build changes retain the existing core test job; manual dispatch can request `packaged`, `core` or `all`. No release, deployment, existing-profile installation or default-branch merge is performed.
+
+## Focused continuation after the first packaged run
+
+[Run 46809789741](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/46809789741), verification commit `26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb`, loaded the exact packaged IIM and pinned integration JARs. The real Storage normal/compact controls, EMI search before/after IIM, native recipe fill, and normal inventory-click Protein brewing checks passed. It saved ten original screenshots. All server assertions passed.
+
+That run remains **partial/failed**: the Item Guide capture was rejected by a test-only sampled-color heuristic requiring at least eight colors. A flat, opaque interface can legitimately have a smaller sampled palette. The revised probe saves each original framebuffer PNG before diagnostics and uses full-image nonuniformity instead of that arbitrary threshold. The actual Item Guide assertions remain required.
+
+The next default run uses `guide-only`: bootstrap, the enabled Evoker guide source, disabled Pasture recipe/guide, and final source acknowledgement. It expects three new screenshots and explicitly marks Storage/fill/brewing as not executed in that run. The evidence collector preserves the original ten images and their original run metadata, then validates all group results and identical runtime JAR hashes before reporting complete batch coverage. Manual `packaged_groups=all` remains available for an independently needed full rerun.

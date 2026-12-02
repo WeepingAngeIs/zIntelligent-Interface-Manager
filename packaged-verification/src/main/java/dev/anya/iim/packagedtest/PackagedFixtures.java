@@ -75,11 +75,13 @@ public final class PackagedFixtures {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static Consumer<Status> receiver = ignored -> {};
     private final Path output = Path.of(System.getProperty("iim.packaged.output", "build/evidence/packaged")).toAbsolutePath();
+    private final String groups = System.getProperty("iim.packaged.groups", "all");
     private Session session;
 
     public PackagedFixtures(IEventBus modBus) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
             "Packaged verification is restricted to the explicitly authorized hosted run");
+        require(groups.equals("all") || groups.equals("guide-only"), "Unknown packaged verification scope: " + groups);
         verifyRuntimeJar();
         modBus.addListener(this::packs);
         modBus.addListener(this::network);
@@ -126,7 +128,12 @@ public final class PackagedFixtures {
     private com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> command(String name, Consumer<ServerPlayer> action) {
         return Commands.literal(name).executes(context -> {
             ServerPlayer player = context.getSource().getPlayerOrException();
-            try { action.accept(player); return 1; }
+            try {
+                // A native crafting screen may host the guide without executing its fill scenario.
+                require(!guideOnly() || name.equals("prepare") || name.equals("craft") || name.equals("finish"),
+                    "Command is outside the guide-only verification scope: " + name);
+                action.accept(player); return 1;
+            }
             catch (RuntimeException error) { fail(player, name, error); return 0; }
         });
     }
@@ -323,17 +330,23 @@ public final class PackagedFixtures {
     }
     private void finish(ServerPlayer player) {
         current(player);
-        if (!(session.storage && session.fill && session.brew && session.sources)) {
+        boolean requiredPassed = session.sources && (guideOnly() || session.storage && session.fill && session.brew);
+        if (!requiredPassed) {
             session.failed = true;
-            session.failures.add("finish: one or more required server checks did not pass");
+            session.failures.add("finish: one or more required server checks did not pass for scope " + groups);
         }
         session.finished = true;
         send(player, "finished", session.failed ? "Partial verification: consult successful flags and recorded failures; this is not a pass"
-            : "All required packaged server checks passed; screenshots remain separate actual client evidence");
-        if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: storage=" + session.storage + " fill=" + session.fill
+            : "Required packaged server checks passed for scope " + groups + "; screenshots remain separate actual client evidence");
+        if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: scope=" + groups + " storage=" + session.storage + " fill=" + session.fill
             + " brew=" + session.brew + " sources=" + session.sources + " failures=" + session.failures);
-        else System.out.println("IIM_PACKAGED_SERVER_PASS: exact delivered JAR; actual Storage, native fill, Protein brew, enabled/disabled sources");
+        else if (guideOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-only; exact delivered JAR; actual enabled evoker source"
+            + " and original disabled Pasture rule; runtime Protein description checked; storage=false fill=false brew=false sources=true");
+        else System.out.println("IIM_PACKAGED_SERVER_PASS: scope=all; exact delivered JAR; actual Storage, native fill, Protein brew, enabled/disabled sources");
     }
+
+    private boolean guideOnly() { return groups.equals("guide-only"); }
+    private List<String> requiredChecks() { return guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
     private void verifyRuntimeJar() {
         String expected = System.getProperty("iim.packaged.expectedSha256", EXPECTED_IIM_SHA256);
@@ -355,6 +368,7 @@ public final class PackagedFixtures {
             report.put("harness_commit", System.getProperty("iim.test.commit", "unspecified"));
             report.put("actions_run", System.getProperty("iim.test.run", "unspecified"));
             report.put("profile", System.getProperty("iim.packaged.profile", "storage-emi-jei-cobblemon"));
+            report.put("required_scope", groups); report.put("required_checks", requiredChecks());
             report.put("loaded_mods", ModList.get().getMods().stream().map(mod -> mod.getModId() + "@" + mod.getVersion()).sorted().toList());
             write("runtime-identity-" + side + ".json", report);
             System.out.println("IIM_PACKAGED_RUNTIME_IDENTITY_PASS: " + side + " sha256=" + actual + " codeSource=" + codeSource);
@@ -377,9 +391,16 @@ public final class PackagedFixtures {
         report.put("iim_jar_sha256", EXPECTED_IIM_SHA256); report.put("source_generation", ServerCatalog.generation(player.server));
         report.put("checks", List.copyOf(session.checks)); report.put("failure", session.failure);
         report.put("failures", List.copyOf(session.failures)); report.put("overall_failed", session.failed);
+        report.put("required_scope", groups); report.put("required_checks", requiredChecks());
+        report.put("tested_flags", Map.of("storage", session.storage, "fill", session.fill, "brew", session.brew, "sources", session.sources));
+        report.put("check_outcomes", Map.of(
+            "storage", guideOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
+            "fill", guideOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
+            "brew", guideOnly() ? "not_executed" : session.brew ? "passed" : "not_passed",
+            "sources", session.sources ? "passed" : "not_passed"));
         report.put("reference_scope", "Original November 11 Pasture rule in a fresh hosted world; not a claim about live-pack installation");
         report.put("actual_storage_block", "anyastorage:uwu_cube"); report.put("actual_storage_class", "dev.anya.storage.StoreMenu");
-        report.put("brew_inputs_inserted_by_client", true); report.put("headless_results_are_not_screenshots", true);
+        report.put("brew_inputs_inserted_by_client", session.brewStartedTick >= 0); report.put("headless_results_are_not_screenshots", true);
         write("server-fixture.json", report);
     }
     private void fail(ServerPlayer player, String stage, RuntimeException error) {

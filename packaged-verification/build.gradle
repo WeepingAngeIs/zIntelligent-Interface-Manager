@@ -41,6 +41,7 @@ neoForge {
         configureEach {
             systemProperty 'iim.packagedTest', 'true'
             systemProperty 'iim.packaged.profile', 'storage-emi-jei-cobblemon'
+            systemProperty 'iim.packaged.groups', providers.gradleProperty('packagedGroups').getOrElse('all')
             systemProperty 'iim.packaged.expectedSha256', '7215c25a776d0dc8f24f1fe0576a2297b69350ac4fcc93466cb8c3cb4a5a919d'
             systemProperty 'iim.packaged.output', project.file('../build/evidence/packaged').absolutePath
             systemProperty 'iim.test.commit', providers.gradleProperty('testCommit').getOrElse('unspecified')

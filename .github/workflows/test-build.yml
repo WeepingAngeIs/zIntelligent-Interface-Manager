@@ -10,6 +10,12 @@ on:
         default: packaged
         type: choice
         options: [packaged, core, all]
+      packaged_groups:
+        description: 'Rendered scope; guide-only reuses the completed Storage/fill/brewing results'
+        required: true
+        default: guide-only
+        type: choice
+        options: [guide-only, all]
 
 permissions:
   contents: read
@@ -149,6 +155,8 @@ jobs:
     if: github.event.repository.private == false && needs.verification-scope.outputs.packaged == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      IIM_PACKAGED_GROUPS: ${{ inputs.packaged_groups || 'guide-only' }}
     steps:
       - name: Check out the exact verification commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -171,6 +179,7 @@ jobs:
         run: |
           gh run download 46523570591 --repo "$GITHUB_REPOSITORY" --name IIM-test-235d24915758adada01078f52fe79302629463ba --dir packaged-verification/inputs/candidate
           gh run download 46523570591 --repo "$GITHUB_REPOSITORY" --name IIM-evidence-235d24915758adada01078f52fe79302629463ba --dir build/reused-original
+          gh run download 46809789741 --repo "$GITHUB_REPOSITORY" --name IIM-packaged-evidence-26d95ad1b013b9b77899e49c96c78f9f9ef4dbeb --dir build/reused-packaged-original
           mkdir -p build/evidence/packaged
           java -version 2> build/evidence/packaged/java-version.txt
           python3 scripts/prepare_packaged_fixture.py

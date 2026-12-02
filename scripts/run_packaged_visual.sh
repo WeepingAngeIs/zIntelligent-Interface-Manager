@@ -56,7 +56,7 @@ trap cleanup_packaged_server EXIT
 packaged_run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 setsid gradle --no-daemon --console=plain -p packaged-verification \
   --project-cache-dir ../build/packaged-server-gradle-cache runPackagedServer \
-  -PtestCommit="$GITHUB_SHA" -PtestRun="$packaged_run" \
+  -PtestCommit="$GITHUB_SHA" -PtestRun="$packaged_run" -PpackagedGroups="${IIM_PACKAGED_GROUPS:-all}" \
   > build/evidence/packaged/server-console.log 2>&1 &
 packaged_server_pid=$!
 packaged_server_ready=false
@@ -80,6 +80,6 @@ fi
 
 timeout --signal=TERM --kill-after=20s 1000s gradle --no-daemon --console=plain \
   -p packaged-verification runPackagedClient \
-  -PtestCommit="$GITHUB_SHA" -PtestRun="$packaged_run" \
+  -PtestCommit="$GITHUB_SHA" -PtestRun="$packaged_run" -PpackagedGroups="${IIM_PACKAGED_GROUPS:-all}" \
   | tee build/evidence/packaged/client-console.log
 grep -F 'IIM_PACKAGED_VISUAL_PASS:' build/evidence/packaged/client-console.log
