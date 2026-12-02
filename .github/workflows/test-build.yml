@@ -353,6 +353,8 @@ jobs:
           if focus.get('reused_latest'):
               prior = focus['reused_latest']
               download(prior['run'], prior['artifact'], 'build/reused-latest-passing')
+              if prior.get('jar_artifact'):
+                  download(prior['run'], prior['jar_artifact'], 'build/reused-latest-jar')
           if focus.get('reused_search'):
               prior = focus['reused_search']
               download(prior['run'], prior['artifact'], 'build/reused-search-passing')

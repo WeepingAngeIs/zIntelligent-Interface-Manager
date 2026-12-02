@@ -170,6 +170,7 @@ public final class IimClient {
     private static boolean keyPressed(Session s, int key, int scan, int modifiers, boolean repeat) {
         if (SHOW.isActiveAndMatches(InputConstants.getKey(key, scan))) {
             s.blockedKeys.add(key);
+            s.toggleKeys.add(key);
             if (repeat) return true;
             if (!s.expanded) {
                 long window = Minecraft.getInstance().getWindow().getWindow();
@@ -192,11 +193,13 @@ public final class IimClient {
         if (s != null && keyReleased(s, event.getKeyCode())) event.setCanceled(true);
     }
     private static boolean keyReleased(Session s, int key) {
+        s.toggleKeys.remove(key);
         return s.blockedKeys.remove(key) || s.expanded && (!s.plan.docked() || s.panel.focused());
     }
     private void character(ScreenEvent.CharacterTyped.Pre event) {
         Session s = session(event.getScreen());
-        if (s != null && s.expanded && (s.panel.character(event.getCodePoint(), event.getModifiers()) || !s.plan.docked())) event.setCanceled(true);
+        if (s != null && (!s.toggleKeys.isEmpty()
+                || s.expanded && (s.panel.character(event.getCodePoint(), event.getModifiers()) || !s.plan.docked()))) event.setCanceled(true);
     }
 
     /** Runs at native callback entry, before early overlay key mixins. */
@@ -221,7 +224,10 @@ public final class IimClient {
         if (window != mc.getWindow().getWindow() || mc.getOverlay() != null || !Character.isValidCodePoint(codePoint)) return false;
         Session s = session(mc.screen);
         if (s == null) return false;
-        // A toggle may close IIM before its paired character callback arrives.
+        // Opening focuses the editor before the toggle's paired character arrives.
+        // Keep command characters separate from normal owned text keys.
+        if (!s.toggleKeys.isEmpty()) return true;
+        // Closing may precede a character from another already owned key.
         if (!s.expanded) return !s.blockedKeys.isEmpty();
         if (s.plan.docked() && !s.panel.focused()) return false;
         for (char character : Character.toChars(codePoint)) s.panel.character(character, modifiers);
@@ -237,6 +243,7 @@ public final class IimClient {
         private boolean expanded;
         private boolean forceSeparate;
         private final Set<Integer> blockedKeys = new HashSet<>();
+        private final Set<Integer> toggleKeys = new HashSet<>();
         private final Set<Integer> blockedMouse = new HashSet<>();
         private boolean placed;
         private Rect target;
@@ -319,3 +326,4 @@ public final class IimClient {
         }
     }
 }
+

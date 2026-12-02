@@ -135,8 +135,8 @@ public final class PackagedFixtures {
                     "Command is outside the guide-only verification scope: " + name);
                 require(!focusOnly() || List.of("prepare", "storage", "verify_storage", "finish").contains(name),
                     "Focus/text scope must not repeat recipe fill or Protein checks: " + name);
-                require(!fillRecoveryOnly() || List.of("prepare", "craft", "verify_cursor_refusal", "verify_fill", "finish").contains(name),
-                    "Cursor recovery scope permits only its native crafting rejection and same-menu retry: " + name);
+                require(!fillRecoveryOnly() || List.of("prepare", "storage", "verify_storage", "craft", "verify_cursor_refusal", "verify_fill", "finish").contains(name),
+                    "Cursor recovery scope permits the affected Storage reopen and native crafting rejection/retry only: " + name);
                 action.accept(player); return 1;
             }
             catch (RuntimeException error) { fail(player, name, error); return 0; }
@@ -362,7 +362,7 @@ public final class PackagedFixtures {
     }
     private void finish(ServerPlayer player) {
         current(player);
-        boolean requiredPassed = fillRecoveryOnly() ? session.cursorRefusal && session.fill
+        boolean requiredPassed = fillRecoveryOnly() ? session.storage && session.cursorRefusal && session.fill
             : focusOnly() ? session.storage : session.sources && (guideOnly() || session.storage && session.fill && session.brew);
         if (!requiredPassed) {
             session.failed = true;
@@ -373,7 +373,7 @@ public final class PackagedFixtures {
             : "Required packaged server checks passed for scope " + groups + "; screenshots remain separate actual client evidence");
         if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: scope=" + groups + " storage=" + session.storage + " fill=" + session.fill
             + " brew=" + session.brew + " sources=" + session.sources + " failures=" + session.failures);
-        else if (fillRecoveryOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-recovery; actual cursor refusal then same-menu native fill; inventory/components conserved; output untaken; no Protein or source checks");
+        else if (fillRecoveryOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-recovery; actual Storage reopen plus cursor refusal then same-menu native fill; inventory/components conserved; output untaken; no Protein or source checks");
         else if (focusOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=" + groups + "; actual Storage inventory conserved; fill=false brew=false sources=false; earlier green checks reused separately");
         else if (guideOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-only; exact delivered JAR; actual enabled evoker source"
             + " and original disabled Pasture rule; runtime Protein description checked; storage=false fill=false brew=false sources=true");
@@ -384,7 +384,7 @@ public final class PackagedFixtures {
     private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only") || groups.equals("search-input"); }
     private boolean fillRecoveryOnly() { return groups.equals("fill-recovery"); }
     private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly(); }
-    private List<String> requiredChecks() { return fillRecoveryOnly() ? List.of("cursor_refusal", "fill")
+    private List<String> requiredChecks() { return fillRecoveryOnly() ? List.of("storage", "cursor_refusal", "fill")
         : focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
     private void verifyRuntimeJar() {
@@ -436,7 +436,7 @@ public final class PackagedFixtures {
         report.put("tested_flags", Map.of("storage", session.storage, "fill", session.fill, "brew", session.brew, "sources", session.sources,
             "cursor_refusal", session.cursorRefusal));
         report.put("check_outcomes", Map.of(
-            "storage", guideOnly() || fillRecoveryOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
+            "storage", guideOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
             "fill", guideOnly() || focusOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
             "brew", guideOnly() || limitedInputFixture() ? "not_executed" : session.brew ? "passed" : "not_passed",
             "sources", limitedInputFixture() ? "not_executed" : session.sources ? "passed" : "not_passed",
@@ -444,7 +444,8 @@ public final class PackagedFixtures {
         if (fillRecoveryOnly()) report.put("fill_recovery", Map.of("original_menu_id", session.fillMenuId,
             "current_menu_id", player.containerMenu.containerId, "cursor_refusal_verified", session.cursorRefusal,
             "same_menu_retry_verified", session.fill && session.cursorRefusal && player.containerMenu.containerId == session.fillMenuId,
-            "storage_ui_executed", false, "fixture_command_inventory_writes_after_prepare", false));
+            "storage_ui_executed", session.storageOpened, "storage_fill_executed", false,
+            "fixture_command_inventory_writes_after_prepare", false));
         report.put("reference_scope", "Original November 11 Pasture rule in a fresh hosted world; not a claim about live-pack installation");
         report.put("actual_storage_block", "anyastorage:uwu_cube"); report.put("actual_storage_class", "dev.anya.storage.StoreMenu");
         report.put("brew_inputs_inserted_by_client", session.brewStartedTick >= 0); report.put("headless_results_are_not_screenshots", true);

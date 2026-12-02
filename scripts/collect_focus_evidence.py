@@ -57,6 +57,8 @@ def copy_reports(source, destination):
 
 focus = read(Path('packaged-verification/focus.json'))
 scope = focus.get('groups', 'focus')
+toggle_fix = scope == 'fill-recovery' and focus.get('confirmed_fix', {}).get('reproduced_run') == 46933639354
+toggle_class_delta = ['dev/anya/iim/client/IimClient$Session.class', 'dev/anya/iim/client/IimClient.class']
 pin = read(Path('packaged-verification/candidate.json'))
 write(current / 'candidate-pin.json', pin)
 write(current / 'focus-scope.json', focus)
@@ -152,7 +154,11 @@ if scope in {'text-only', 'search-input', 'fill-recovery'}:
         changed = sorted(name for name in previous.keys() | now.keys() if previous.get(name) != now.get(name))
         focus_reuse.update(unchanged_outside_recipe_panel=bool(previous) and not changed,
                            compared_classes=len(previous), changed_classes=changed)
-    check('unchanged_keyboard_and_other_classes', focus_reuse['unchanged_outside_recipe_panel'], focus_reuse)
+    if toggle_fix:
+        focus_reuse['scope'] = 'Historical focus/shortcut/fullscreen results retain their original JAR and run. IimClient and Session changed for the confirmed opening-toggle defect; current Storage reopen and native fill recovery cover the affected path, not every historical keyboard combination.'
+        check('only_declared_keyboard_classes_changed', focus_reuse.get('changed_classes') == toggle_class_delta, focus_reuse)
+    else:
+        check('unchanged_keyboard_and_other_classes', focus_reuse['unchanged_outside_recipe_panel'], focus_reuse)
     write(root / 'reused-focus-comparison.json', focus_reuse)
 
 latest_reuse = {}
@@ -162,15 +168,34 @@ if scope in {'search-input', 'fill-recovery'}:
     prior_manifest = read(source / 'manifest.json')
     prior_run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{prior.get('run')}"
     check('latest_passing_candidate_preserved', prior_manifest.get('batch_status') == 'passed'
-          and prior_manifest.get('candidate', {}).get('sha256') == prior.get('sha256') == pin.get('sha256')
-          and prior.get('production_commit') == pin.get('production_commit')
+          and prior_manifest.get('candidate', {}).get('sha256') == prior.get('sha256')
+          and prior_manifest.get('candidate', {}).get('production_commit') == prior.get('production_commit')
+          and (toggle_fix or prior.get('sha256') == pin.get('sha256') and prior.get('production_commit') == pin.get('production_commit'))
           and prior_manifest.get('actions_run') == prior_run)
     destination = root / 'reused-text-10b12be90d0b'
     copy_reports(source / 'packaged', destination / 'packaged')
     if (source / 'manifest.json').is_file():
         shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
-    latest_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'), 'same_exact_candidate': True,
-                    'directory': destination.name, 'scope': 'Passing complete-notice refresh/resize evidence reused unchanged; no Details scenario repeated.'}
+    latest_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'),
+                    'same_exact_candidate': prior.get('sha256') == pin.get('sha256'),
+                    'directory': destination.name, 'scope': 'Historical complete-notice refresh/resize evidence retains its original candidate and run; no Details scenario repeated.'}
+    if toggle_fix:
+        prior_jars = list(Path('build/reused-latest-jar').glob('*.jar'))
+        valid_jar = len(prior_jars) == 1 and digest(prior_jars[0]) == prior.get('sha256')
+        check('latest_passing_jar_identity', valid_jar)
+        delta = {'baseline_sha256': prior.get('sha256'), 'candidate_sha256': pin.get('sha256'),
+                 'scope': 'All production classes; only the confirmed toggle-character ownership fix may differ', 'changed_classes': []}
+        if valid_jar and candidate.is_file():
+            def all_classes(path):
+                with zipfile.ZipFile(path) as jar:
+                    return {name: hashlib.sha256(jar.read(name)).hexdigest() for name in jar.namelist()
+                            if name.startswith('dev/anya/iim/') and name.endswith('.class')}
+            previous, now = all_classes(prior_jars[0]), all_classes(candidate)
+            delta.update(compared_classes=len(previous), changed_classes=sorted(
+                name for name in previous.keys() | now.keys() if previous.get(name) != now.get(name)))
+        check('exact_confirmed_toggle_fix_delta', valid_jar and delta['changed_classes'] == toggle_class_delta, delta)
+        latest_reuse['class_comparison'] = delta
+        write(root / 'latest-candidate-comparison.json', delta)
 
 search_reuse = {}
 if scope == 'fill-recovery':
@@ -179,14 +204,16 @@ if scope == 'fill-recovery':
     prior_manifest = read(source / 'manifest.json')
     prior_run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{prior.get('run')}"
     check('passing_search_evidence_preserved', prior_manifest.get('batch_status') == 'passed'
-          and prior_manifest.get('candidate', {}).get('sha256') == prior.get('sha256') == pin.get('sha256')
+          and prior_manifest.get('candidate', {}).get('sha256') == prior.get('sha256')
+          and (toggle_fix or prior.get('sha256') == pin.get('sha256'))
           and prior_manifest.get('actions_run') == prior_run and prior_manifest.get('current_scenario_selection') == 'search-input')
     destination = root / 'reused-search-107051647ca2'
     copy_reports(source / 'packaged', destination / 'packaged')
     if (source / 'manifest.json').is_file():
         shutil.copy2(source / 'manifest.json', destination / 'original-manifest.json')
-    search_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'), 'same_exact_candidate': True,
-                    'directory': destination.name, 'scope': 'Passing rapid-input, clipboard and warm search measurements reused unchanged; no search sequence repeated.'}
+    search_reuse = {'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'),
+                    'same_exact_candidate': prior.get('sha256') == pin.get('sha256'),
+                    'directory': destination.name, 'scope': 'Historical rapid-input, clipboard and warm search measurements retain their original candidate and run; current ordinary typing and native return checks cover the changed toggle ownership, not a new performance measurement.'}
 
 # Export only handler call names for input-order diagnostics. The temporary
 # Minecraft class/decompilation is never copied into an artifact.
@@ -215,10 +242,12 @@ if scope == 'fill-recovery':
     check('focused_recovery_scope_only', probe.get('scenario_selection') == scope
           and probe.get('focus_phase') == focus.get('phase') and probe.get('protein_executed') is False
           and probe.get('recipe_fill_executed') is True and server.get('required_scope') == scope
-          and server.get('required_checks') == ['cursor_refusal', 'fill'])
-    check('no_unrelated_scenarios_repeated', flags.get('storage') is False and flags.get('brew') is False
+          and server.get('required_checks') == ['storage', 'cursor_refusal', 'fill'])
+    check('no_unrelated_scenarios_repeated', flags.get('brew') is False
           and flags.get('sources') is False and all(server.get('check_outcomes', {}).get(name) == 'not_executed'
-                                                 for name in ('storage', 'brew', 'sources')))
+                                                 for name in ('brew', 'sources')))
+    check('affected_storage_reopen_inventory_conserved', flags.get('storage') is True
+          and server.get('check_outcomes', {}).get('storage') == 'passed')
     recovery = server.get('fill_recovery', {})
     check('server_refusal_and_same_menu_recovery', flags.get('cursor_refusal') is True and flags.get('fill') is True
           and recovery.get('cursor_refusal_verified') is True and recovery.get('same_menu_retry_verified') is True
@@ -234,7 +263,7 @@ else:
     check('storage_inventory_conserved', flags.get('storage') is True and server.get('status', {}).get('finished') is True
           and server.get('overall_failed') is False and not server.get('failures'))
 results = probe.get('scenario_results', [])
-groups = ({'bootstrap', 'fill-recovery', 'server-summary'} if scope == 'fill-recovery'
+groups = ({'bootstrap', 'toggle-recovery', 'fill-recovery', 'server-summary'} if scope == 'fill-recovery'
           else {'bootstrap', 'search-input', 'server-summary'} if scope == 'search-input'
           else {'bootstrap', 'text-snapshot', 'server-summary'} if scope == 'text-only'
           else {'bootstrap', 'focus-storage', 'focus-emi', 'focus-shortcuts', 'server-summary'})
@@ -260,7 +289,7 @@ for row in probe.get('captures', []):
     succeeded = verified and row.get('failure_evidence') is False and any(
         result.get('step') == row.get('scenario') and result.get('status') == 'passed' for result in results)
     captures.append({'path': 'packaged/' + name, 'original_verified': verified, 'successful': succeeded, **row})
-expected = 4 if scope in {'search-input', 'fill-recovery'} else 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
+expected = 7 if scope == 'fill-recovery' else 4 if scope == 'search-input' else 3 if scope == 'text-only' else 5 if focus.get('phase') == 'baseline' else 9
 check('original_captures', len([row for row in captures if row['successful']]) == expected
       and len({row['file'] for row in captures}) == len(captures), f'Expected {expected} successful original images.')
 if scope == 'text-only':
@@ -289,7 +318,7 @@ if scope == 'search-input':
 if scope == 'fill-recovery':
     recovery = probe.get('fill_recovery', {})
     observations = recovery.get('observations', {})
-    held, refused, restored, retry, native = [observations.get(name, {}) for name in ('held', 'refused', 'restored', 'retry', 'native-result')]
+    held, refused, restored, reopened, retry, native = [observations.get(name, {}) for name in ('held', 'refused', 'restored', 'reopened', 'retry', 'native-result')]
     clicks = recovery.get('fill_clicks', [])
     check('actual_refusal_button_path', len(clicks) == 2 and [row.get('phase') for row in clicks] == ['occupied-cursor', 'cursor-cleared-retry']
           and [row.get('cursor_count') for row in clicks] == [16, 0]
@@ -302,12 +331,26 @@ if scope == 'fill-recovery':
           and retry.get('inventory_logs') == 15 and retry.get('grid_logs') == 1 and retry.get('inventory_planks') == 64
           and retry.get('output_item') == 'minecraft:oak_planks' and retry.get('output_count') == 4
           and native.get('output_count') == 4 and native.get('iim_expanded') is False)
-    check('native_context_retained_during_recovery', set(observations) == {'held', 'refused', 'restored', 'retry', 'native-result'}
+    check('selected_recipe_retained_on_retry', reopened.get('iim_query') == 'minecraft:oak_planks'
+          and reopened.get('selected_item') == 'minecraft:oak_planks' and reopened.get('iim_expanded') is True
+          and reopened.get('cursor_count') == 0 and reopened.get('grid_and_output_empty') is True)
+    check('native_context_retained_during_recovery', set(observations) == {'held', 'refused', 'restored', 'reopened', 'retry', 'native-result'}
           and len({row.get('menu_id') for row in observations.values()}) == 1
           and all(row.get('same_original_screen') is True and row.get('same_original_menu') is True
                   and row.get('emi_query') == '' and row.get('gui_scale') == 3 for row in observations.values()))
     check('recovery_not_simulated_or_storage_fill_claim', recovery.get('fixture_command_inventory_writes_after_prepare') is False
-          and recovery.get('production_fill_method_called_directly_by_probe') is False and recovery.get('storage_ui_executed') is False)
+          and recovery.get('production_fill_method_called_directly_by_probe') is False
+          and recovery.get('storage_ui_executed') is True and recovery.get('storage_fill_executed') is False)
+    toggles = recovery.get('toggle_observations', {})
+    check('actual_storage_selected_recipe_reopen_at_both_scales', set(toggles) == {'normal-reopen', 'compact-reopen', 'native-return'}
+          and toggles.get('normal-reopen', {}).get('gui_scale') == 2 and toggles.get('compact-reopen', {}).get('gui_scale') == 3
+          and all(row.get('screen_class') == 'dev.anya.storage.Client$Screen' and row.get('same_original_screen') is True
+                  and row.get('native_context_intact') is True and row.get('owned_keys_released') is True
+                  and row.get('iim_query') == 'minecraft:oak_planks' and row.get('selected_item') == 'minecraft:oak_planks'
+                  and row.get('recipe_id') == 'minecraft:oak_planks' and row.get('storage_query') == 'iron'
+                  and row.get('emi_query') == 'diamond' for row in toggles.values())
+          and len({row.get('menu_id') for row in toggles.values()}) == 1
+          and toggles.get('native-return', {}).get('iim_expanded') is False and toggles.get('native-return', {}).get('emi_focused') is True)
 for step in ('INPUTS', 'COMPILE', 'VISUAL'):
     check('hosted_' + step.lower(), os.environ.get('IIM_' + step + '_OUTCOME') == 'success')
 passed = all(check['passed'] for check in checks) and not diagnostics
@@ -336,7 +379,7 @@ write(candidate_dir / 'FOCUS_VERIFICATION.json', manifest | {'current_original_c
     "This is a disposable exact public Storage/EMI/JEI/Cobblemon fixture launched with ModDev and a separate test probe; IIM loads only from its packaged JAR. "
     "Earlier green results remain in `reused-green-ad52b5bf4571/` with their original run and JAR identities. "
     "The nonclient production class comparison supports reuse of unchanged logic; it does not relabel historical UI captures as a new candidate pass. "
-    "Protein brewing and the ordinary fill baseline were not repeated; fill-recovery executes only its new cursor refusal and same-menu retry. "
+    "Protein brewing and the ordinary fill baseline were not repeated; fill-recovery checks the confirmed toggle-character fix on actual Storage at both scales and the failed cursor-refusal/retry chain. "
     "No current headless test screenshots exist because no headless suite ran. "
     "This fixture does not establish full-pack parity, private live profile byte identity, or viewer cutover.\n")
 print(json.dumps({'status': manifest['batch_status'], 'checks': checks, 'diagnostics': diagnostics}, indent=2))

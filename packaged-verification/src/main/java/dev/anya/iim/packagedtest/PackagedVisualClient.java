@@ -29,6 +29,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -76,7 +77,7 @@ public final class PackagedVisualClient {
     private final boolean fillRecoveryOnly = selectedGroups.equals("fill-recovery");
     private final boolean focusOnly = selectedGroups.equals("focus") || textOnly || searchInputOnly;
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = fillRecoveryOnly || searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
     private String snapshotNotice = "", snapshotText = "";
     private long snapshotRevision, snapshotStarted;
     private final long launched = System.nanoTime();
@@ -114,6 +115,7 @@ public final class PackagedVisualClient {
     private ItemStack recoveryHeldStack = ItemStack.EMPTY;
     private final Map<String, Map<String, Object>> recoveryObservations = new LinkedHashMap<>();
     private final List<Map<String, Object>> recoveryClicks = new ArrayList<>();
+    private final Map<String, Map<String, Object>> toggleRecoveryObservations = new LinkedHashMap<>();
 
     private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
     private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
@@ -141,11 +143,12 @@ public final class PackagedVisualClient {
     }
 
     private void fillRecoveryScenarios() {
-        step("bootstrap", "Prepare only the cursor-refusal recovery fixture", () -> { resize(1000, 750, 3); command("prepare"); },
+        step("bootstrap", "Prepare only the cursor-refusal recovery fixture", () -> { resize(1400, 900, 2); command("prepare"); },
                 () -> serverAt("prepared") && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
-                "Unchanged packaged IIM and exact approved Storage/EMI dependencies. This is a new compact native crafting recovery path, not Storage crafting support.", 120_000);
+                "New packaged toggle-character fix with exact approved Storage/EMI dependencies; actual Storage reopen and compact native crafting recovery, not Storage crafting support.", 120_000);
         step("bootstrap", "Allow startup notifications to finish", () -> quietStarted = System.nanoTime(),
                 () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null, "Existing focus, search and Protein checks are reused.");
+        toggleRecoveryScenarios();
         step("fill-recovery", "Open the single native crafting menu", () -> command("craft"),
                 () -> mc.screen instanceof CraftingScreen && session() != null && !expanded() && carriedEmpty() && nativeGridEmpty(),
                 null, "The server opens the real crafting block once; recovery must keep this same screen and menu.");
@@ -194,8 +197,10 @@ public final class PackagedVisualClient {
                     recordRecovery("restored"); return true;
                 }, null, "The player's click restores the original inventory exactly; the fixture does not clear the cursor or grant ingredients.");
         step("fill-recovery", "Reopen the same recipe in the same menu", this::altR,
-                () -> expanded() && separate() && currentRecipeIs("minecraft:oak_planks") && carriedEmpty() && nativeGridEmpty(),
-                null, "The selected recipe and original native menu survive the recovery round trip.");
+                () -> {
+                    if (!displayedRecoveryRecipe() || !separate() || !carriedEmpty() || !nativeGridEmpty() || recoveryFillBounds() == null) return false;
+                    guideContextIntact(); recordRecovery("reopened"); return true;
+                }, null, "The exact search text, selected item, rendered Fill control and original native menu survive reopening without a stray toggle character.");
         step("fill-recovery", "Retry Fill after returning the cursor stack", () -> clickRecoveryFill("cursor-cleared-retry"),
                 () -> {
                     if (!recoveredFillReady() || !ClientCatalog.INSTANCE.feedback().equals("Ingredients placed. Check the normal result before crafting.")
@@ -211,7 +216,86 @@ public final class PackagedVisualClient {
                 () -> replyAfterCommand() && serverStatus.fill(), null, "The server requires its earlier cursor-refusal check and exact input/component conservation.");
         step("server-summary", "Finish only the cursor-recovery scope", () -> command("finish"),
                 () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
-                "No ordinary fill baseline, Protein, source, previous focus/text/search or headless scenario is repeated.");
+                "Only the confirmed toggle regression and failed recovery chain repeat; ordinary fill, Protein, source, previous focus/text/search and headless suites are reused.");
+    }
+
+    private void toggleRecoveryScenarios() {
+        step("toggle-recovery", "Open exact Storage for the affected recipe reopen", () -> command("storage"), this::storageReady,
+                null, "Actual Storage screen and EMI widgets at normal scale; no substitute screen or Storage fill operation.");
+        step("toggle-recovery", "Keep the native EMI query observable", () -> edit(emiSearchBounds(), "diamond"),
+                () -> emiSearchText().equals("diamond") && !emiSearchFocused(), null, "The original overlay query must survive both reopen paths.");
+        step("toggle-recovery", "Focus the real Storage search before opening", () -> editFocused(storageBounds("chestSearchBounds"), "iron"),
+                () -> storageQuery().equals("iron") && storageSettled() && storageInputFocused(), null, "Real physical input, with the Storage editor left focused.");
+        step("toggle-recovery", "Open without inserting the command character", () -> { retainStorage(); altR(); },
+                () -> expanded() && separate() && iimEditor().isFocused() && iimEditor().getValue().isEmpty() && toggleContextIntact(), null,
+                "The freshly focused IIM editor must remain empty after the complete Alt+R press/character/release sequence.");
+        step("toggle-recovery", "Type the recipe query after the toggle key release", () -> searchIim("minecraft:oak_planks"),
+                () -> iimEditor().getValue().equals("minecraft:oak_planks") && match("minecraft:oak_planks") >= 0 && toggleContextIntact(), null,
+                "Ordinary text still reaches IIM after command-character ownership ends.");
+        step("toggle-recovery", "Select the active result above Storage", () -> select("minecraft:oak_planks"),
+                () -> selected("minecraft:oak_planks") && recipeIndex("minecraft:oak_planks") >= 0 && toggleContextIntact(), null,
+                "Real item hitbox; the recipe view is selected before the new close/reopen case.");
+        step("toggle-recovery", "Choose the retained recipe above Storage", () -> chooseRecipe("minecraft:oak_planks"),
+                () -> displayedRecoveryRecipe() && toggleContextIntact(), null, "The active server recipe is observed; no fill is attempted in Storage.");
+        step("toggle-recovery", "Close the selected recipe to focused Storage", this::altR,
+                () -> !expanded() && storageInputFocused() && toggleContextIntact(), null, "The native Storage query and focused editor survive closing.");
+        step("toggle-recovery", "Reopen the selected recipe at normal scale", this::altR,
+                () -> {
+                    if (!displayedRecoveryRecipe() || !toggleContextIntact()) return false;
+                    recordToggleRecovery("normal-reopen"); return true;
+                }, "toggle-01-normal-selected-recipe", "Exact oak-planks search and selected recipe survive reopening; no appended r and no lost selection.");
+        step("toggle-recovery", "Close before the compact resize", this::altR,
+                () -> !expanded() && toggleContextIntact(), null, "Retain the same native screen/menu before normal resize lifecycle work.");
+        step("toggle-recovery", "Resize the retained Storage screen to compact scale", () -> resize(1000, 750, 3),
+                () -> storageReady() && storageSettled() && mc.getWindow().getGuiScale() == 3
+                        && mc.screen == retained.screen() && mc.player.containerMenu.containerId == retained.menuId()
+                        && storageQuery().equals("iron") && emiSearchText().equals("diamond"), null,
+                "Only resize may reinitialize layout; the original Storage screen, menu and queries remain.");
+        step("toggle-recovery", "Focus the retained EMI query at compact scale", () -> click(emiSearchBounds()),
+                () -> emiSearchFocused() && emiSearchText().equals("diamond") && storageSettled(), null,
+                "The compact reopen begins with the actual EMI field focused.");
+        step("toggle-recovery", "Reopen the retained recipe over focused EMI", () -> { retainStorage(); altR(); },
+                () -> {
+                    if (!displayedRecoveryRecipe() || !separate() || !toggleContextIntact()) return false;
+                    recordToggleRecovery("compact-reopen"); return true;
+                }, "toggle-02-compact-selected-recipe", "The saved query and recipe survive compact reopening without leaking the command to either editor.");
+        step("toggle-recovery", "Return to the original focused EMI field", this::altR,
+                () -> !expanded() && emiSearchFocused() && toggleContextIntact(), null, "Native focus and exact queries survive the compact round trip.");
+        step("toggle-recovery", "Accept native text after releasing the toggle", () -> type("x"),
+                () -> !expanded() && emiSearchFocused() && emiSearchText().equals("diamondx") && focusParentIntact(), null,
+                "Observe the added native character before restoring the query; ignored input cannot pass this check.");
+        step("toggle-recovery", "Restore the native query with the real Backspace key", () -> key("BackSpace"),
+                () -> {
+                    if (expanded() || !emiSearchFocused() || !toggleContextIntact()) return false;
+                    recordToggleRecovery("native-return"); return true;
+                }, "toggle-03-compact-native-return", "Physical Backspace restores diamond; all toggle/owned key sets are released and the actual Storage controls remain aligned.");
+        step("toggle-recovery", "Verify inventory after the affected Storage round trips", () -> command("verify_storage"),
+                () -> replyAfterCommand() && serverStatus.storage(), null, "Independent server conservation before moving to the single native crafting menu.");
+    }
+
+    private boolean displayedRecoveryRecipe() {
+        return expanded() && !bool(panel(), "guide") && !bool(panel(), "uses") && !bool(panel(), "details")
+                && selected("minecraft:oak_planks") && currentRecipeIs("minecraft:oak_planks")
+                && iimEditor().getValue().equals("minecraft:oak_planks");
+    }
+
+    private boolean toggleContextIntact() {
+        require(emiSearchText().equals("diamond"), "The toggle changed the original EMI query");
+        return focusParentIntact();
+    }
+
+    private void recordToggleRecovery(String stage) {
+        require(((Set<?>) read(session(), "toggleKeys")).isEmpty() && ((Set<?>) read(session(), "blockedKeys")).isEmpty(),
+                "The completed toggle left a key owned or held");
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("stage", stage); row.put("screen_class", mc.screen.getClass().getName());
+        row.put("menu_id", mc.player.containerMenu.containerId); row.put("storage_session", storageNumber("session"));
+        row.put("same_original_screen", mc.screen == retained.screen()); row.put("native_context_intact", toggleContextIntact());
+        row.put("gui_scale", mc.getWindow().getGuiScale()); row.put("iim_expanded", expanded());
+        row.put("iim_query", iimEditor().getValue()); row.put("selected_item", stackId((ItemStack) read(panel(), "selected")));
+        row.put("recipe_id", currentRecipe().id().toString()); row.put("storage_query", storageQuery()); row.put("emi_query", emiSearchText());
+        row.put("storage_focused", storageInputFocused()); row.put("emi_focused", emiSearchFocused()); row.put("owned_keys_released", true);
+        toggleRecoveryObservations.putIfAbsent(stage, row);
     }
 
     private boolean nativeGridEmpty() {
@@ -236,15 +320,20 @@ public final class PackagedVisualClient {
 
     private void clickRecoveryFill(String phase) {
         guideContextIntact();
-        require(expanded() && currentRecipeIs("minecraft:oak_planks") && currentRecipe().transferable(), "The active native recipe is not displayed");
+        require(displayedRecoveryRecipe() && currentRecipe().transferable(), "The selected active native recipe and exact query are not displayed");
+        Rect box = recoveryFillBounds();
+        require(box != null, "The rendered server-validated Fill control is missing");
+        recoveryClicks.add(Map.of("phase", phase, "rendered_hitbox", box, "menu_id", mc.player.containerMenu.containerId,
+                "recipe_id", currentRecipe().id().toString(), "cursor_count", mc.player.containerMenu.getCarried().getCount(),
+                "emi_query", emiSearchText(), "input", "physical native mouse click"));
+        click(box);
+    }
+
+    private Rect recoveryFillBounds() {
         for (Object hit : (List<?>) read(panel(), "hits")) if (((String) read(hit, "tooltip")).startsWith("Server-validated fill.")) {
-            Rect box = (Rect) read(hit, "box");
-            recoveryClicks.add(Map.of("phase", phase, "rendered_hitbox", box, "menu_id", mc.player.containerMenu.containerId,
-                    "recipe_id", currentRecipe().id().toString(), "cursor_count", mc.player.containerMenu.getCarried().getCount(),
-                    "emi_query", emiSearchText(), "input", "physical native mouse click"));
-            click(box); return;
+            return (Rect) read(hit, "box");
         }
-        throw new IllegalStateException("The rendered server-validated Fill control is missing");
+        return null;
     }
 
     private void recordRecovery(String stage) {
@@ -258,12 +347,14 @@ public final class PackagedVisualClient {
         row.put("output_item", stackId(mc.player.containerMenu.getSlot(0).getItem())); row.put("output_count", mc.player.containerMenu.getSlot(0).getItem().getCount());
         row.put("feedback", ClientCatalog.INSTANCE.feedback()); row.put("emi_query", emiSearchText());
         row.put("gui_scale", mc.getWindow().getGuiScale()); row.put("iim_expanded", expanded());
+        row.put("iim_query", iimEditor().getValue()); row.put("selected_item", stackId((ItemStack) read(panel(), "selected")));
         recoveryObservations.putIfAbsent(stage, row);
     }
 
     private Map<String, Object> recoveryEvidence() {
-        return Map.of("scope", "Actual compact native crafting cursor refusal and same-menu retry with the approved Storage/EMI dependencies loaded",
-                "observations", recoveryObservations, "fill_clicks", recoveryClicks, "storage_ui_executed", false,
+        return Map.of("scope", "Actual Storage recipe reopen at both scales, then compact native crafting cursor refusal and same-menu retry",
+                "observations", recoveryObservations, "fill_clicks", recoveryClicks, "toggle_observations", toggleRecoveryObservations,
+                "storage_ui_executed", true, "storage_fill_executed", false,
                 "fixture_command_inventory_writes_after_prepare", false, "production_fill_method_called_directly_by_probe", false);
     }
 
@@ -969,7 +1060,7 @@ public final class PackagedVisualClient {
     private void complete() {
         long successfulCaptures = captures.stream().filter(entry -> !Boolean.TRUE.equals(entry.get("failure_evidence"))).count();
         boolean serverPassed = serverStatus != null && serverStatus.finished() && !serverStatus.failed()
-                && (fillRecoveryOnly ? serverStatus.fill() && serverAt("cursor_refusal_verified") && !serverStatus.brew() && !serverStatus.sources()
+                && (fillRecoveryOnly ? serverStatus.storage() && serverStatus.fill() && serverAt("cursor_refusal_verified") && !serverStatus.brew() && !serverStatus.sources()
                 : focusOnly ? serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
                 : serverStatus.sources() && (guideOnly || serverStatus.storage() && serverStatus.fill() && serverStatus.brew()));
         if (successfulCaptures != expectedCaptures || !serverPassed) failures.add(Map.of("group", "completion", "step", "coverage",
@@ -1314,7 +1405,7 @@ public final class PackagedVisualClient {
         catch (RuntimeException absent) { ui.put("emi_search_observation", absent.toString()); }
         if (mc.screen != null && mc.screen.getClass().getName().equals(STORAGE_SCREEN)) {
             ui.put("storage_query", storageQuery()); ui.put("storage_first_slot", storageNumber("firstSlot"));
-            if (focusOnly) ui.put("storage_search_focused", storageInputFocused());
+            if (focusOnly || fillRecoveryOnly) ui.put("storage_search_focused", storageInputFocused());
             ui.put("storage_session", storageNumber("session")); ui.put("storage_drawer_open", storageBoolean("chestDrawerOpen"));
             ui.put("storage_main_bounds", storageBounds("emiMainBounds"));
             ui.put("storage_retired", bool(mc.screen, "retired")); ui.put("storage_cleaned", bool(mc.screen, "cleaned"));
