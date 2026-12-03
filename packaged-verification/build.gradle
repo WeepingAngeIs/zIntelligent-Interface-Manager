@@ -17,6 +17,19 @@ if (!(candidateIdentity.sha256 ==~ /[0-9a-f]{64}/)) throw new GradleException('A
 def candidate = file("inputs/candidate/${candidateIdentity.filename}")
 dependencies { compileOnly files(candidate) }
 
+// Reuse the existing approved synthetic resources verbatim for this one scope.
+// No new rule/output is invented and none of these files enter the product JAR.
+if (providers.gradleProperty('packagedGroups').getOrElse('all') == 'guide-chest') {
+    tasks.named('processResources') {
+        from('../src/gameTest/resources') {
+            include 'data/iim_test/recipe/disabled_recipe.json'
+            include 'data/minecraft/loot_table/chests/iim_test_enabled.json'
+            include 'data/minecraft/loot_table/chests/iim_test_disabled.json'
+            include 'data/iim_private/loot_table/chests/secret_fixture.json'
+        }
+    }
+}
+
 neoForge {
     version = '21.1.249'
     validateAccessTransformers = true
@@ -67,3 +80,4 @@ tasks.withType(Jar).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
 }
+

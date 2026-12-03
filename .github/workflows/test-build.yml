@@ -225,7 +225,7 @@ jobs:
           python3 scripts/prepare_packaged_fixture.py
       - name: Compile only the separate test probe
         id: compile
-        run: gradle --no-daemon --console=plain -p packaged-verification classes
+        run: gradle --no-daemon --console=plain -p packaged-verification classes -PpackagedGroups="${IIM_PACKAGED_GROUPS}"
       - name: Prepare actual rendered client and native input
         run: |
           sudo apt-get update -qq
@@ -338,41 +338,46 @@ jobs:
               download(pin['build_run_id'], pin['jar_artifact'], 'packaged-verification/inputs/candidate')
           active_pin = json.loads(Path('packaged-verification/candidate.json').read_text())
           download(active_pin['build_run_id'], active_pin['evidence_artifact'], 'build/reused-current-assembly')
-          download(focus['green_run'], focus['green_jar_artifact'], 'build/reused-green-jar')
-          world_visible = focus.get('groups') == 'world-visible'
-          if world_visible:
-              prior = focus['reused_recovery']
-              download(prior['run'], prior['artifact'], 'build/reused-world-baseline')
-              download(prior['run'], prior['jar_artifact'], 'build/reused-world-baseline-jar')
-              for partial in focus.get('visibility_partial_runs', []):
-                  download(partial['run'], partial['artifact'], 'build/reused-visibility-partial-' + str(partial['run']))
+          if focus.get('groups') == 'guide-chest':
+              prior = focus['reused_world']
+              download(prior['run'], prior['artifact'], 'build/reused-guide-world')
+              download(prior['run'], prior['jar_artifact'], 'build/reused-guide-world-jar')
           else:
-              download(focus['green_run'], focus['green_evidence_artifact'], 'build/reused-green')
-          if not world_visible and focus.get('focus_baseline_run'):
-              download(focus['focus_baseline_run'], focus['focus_baseline_artifact'], 'build/reused-focus-baseline')
-          if not world_visible and focus.get('prior_build_run'):
-              download(focus['prior_build_run'], focus['prior_build_evidence_artifact'], 'build/reused-focus-build-failure')
-          for partial in ([] if world_visible else focus.get('partial_runs', [])):
-              download(partial['run'], partial['artifact'], 'build/reused-focus-partial-' + str(partial['run']))
-          if not world_visible and focus.get('reused_focus'):
-              prior = focus['reused_focus']
-              download(prior['run'], prior['artifact'], 'build/reused-focus-green')
-              download(prior['run'], prior['jar_artifact'], 'build/reused-focus-green-jar')
-          if not world_visible and focus.get('reused_latest'):
-              prior = focus['reused_latest']
-              download(prior['run'], prior['artifact'], 'build/reused-latest-passing')
-              if prior.get('jar_artifact'):
-                  download(prior['run'], prior['jar_artifact'], 'build/reused-latest-jar')
-          if not world_visible and focus.get('reused_search'):
-              prior = focus['reused_search']
-              download(prior['run'], prior['artifact'], 'build/reused-search-passing')
+              download(focus['green_run'], focus['green_jar_artifact'], 'build/reused-green-jar')
+              world_visible = focus.get('groups') == 'world-visible'
+              if world_visible:
+                  prior = focus['reused_recovery']
+                  download(prior['run'], prior['artifact'], 'build/reused-world-baseline')
+                  download(prior['run'], prior['jar_artifact'], 'build/reused-world-baseline-jar')
+                  for partial in focus.get('visibility_partial_runs', []):
+                      download(partial['run'], partial['artifact'], 'build/reused-visibility-partial-' + str(partial['run']))
+              else:
+                  download(focus['green_run'], focus['green_evidence_artifact'], 'build/reused-green')
+              if not world_visible and focus.get('focus_baseline_run'):
+                  download(focus['focus_baseline_run'], focus['focus_baseline_artifact'], 'build/reused-focus-baseline')
+              if not world_visible and focus.get('prior_build_run'):
+                  download(focus['prior_build_run'], focus['prior_build_evidence_artifact'], 'build/reused-focus-build-failure')
+              for partial in ([] if world_visible else focus.get('partial_runs', [])):
+                  download(partial['run'], partial['artifact'], 'build/reused-focus-partial-' + str(partial['run']))
+              if not world_visible and focus.get('reused_focus'):
+                  prior = focus['reused_focus']
+                  download(prior['run'], prior['artifact'], 'build/reused-focus-green')
+                  download(prior['run'], prior['jar_artifact'], 'build/reused-focus-green-jar')
+              if not world_visible and focus.get('reused_latest'):
+                  prior = focus['reused_latest']
+                  download(prior['run'], prior['artifact'], 'build/reused-latest-passing')
+                  if prior.get('jar_artifact'):
+                      download(prior['run'], prior['jar_artifact'], 'build/reused-latest-jar')
+              if not world_visible and focus.get('reused_search'):
+                  prior = focus['reused_search']
+                  download(prior['run'], prior['artifact'], 'build/reused-search-passing')
           PY
           mkdir -p build/evidence/packaged
           java -version 2> build/evidence/packaged/java-version.txt
           python3 scripts/prepare_packaged_fixture.py
       - name: Compile only the focused input probe
         id: compile
-        run: gradle --no-daemon --console=plain -p packaged-verification classes
+        run: gradle --no-daemon --console=plain -p packaged-verification classes -PpackagedGroups="${IIM_PACKAGED_GROUPS}"
       - name: Prepare real rendering and physical input
         run: |
           sudo apt-get update -qq
@@ -389,7 +394,12 @@ jobs:
           IIM_INPUTS_OUTCOME: ${{ steps.inputs.outcome }}
           IIM_COMPILE_OUTCOME: ${{ steps.compile.outcome }}
           IIM_VISUAL_OUTCOME: ${{ steps.visual.outcome }}
-        run: python3 scripts/collect_focus_evidence.py
+        run: |
+          if [[ "$IIM_PACKAGED_GROUPS" == "guide-chest" ]]; then
+            python3 scripts/collect_guide_chest_evidence.py
+          else
+            python3 scripts/collect_focus_evidence.py
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

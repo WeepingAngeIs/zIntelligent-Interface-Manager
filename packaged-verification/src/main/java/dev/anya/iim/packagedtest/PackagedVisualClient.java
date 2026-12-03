@@ -41,8 +41,11 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.BrewingStandScreen;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.inventory.BrewingStandMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.api.distmarker.Dist;
@@ -78,9 +81,10 @@ public final class PackagedVisualClient {
     private final boolean searchInputOnly = selectedGroups.equals("search-input");
     private final boolean fillRecoveryOnly = selectedGroups.equals("fill-recovery");
     private final boolean worldVisibleOnly = selectedGroups.equals("world-visible");
+    private final boolean guideChestOnly = selectedGroups.equals("guide-chest");
     private final boolean focusOnly = selectedGroups.equals("focus") || textOnly || searchInputOnly || worldVisibleOnly;
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = worldVisibleOnly ? 13 : fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = guideChestOnly ? 5 : worldVisibleOnly ? 13 : fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
     private String snapshotNotice = "", snapshotText = "";
     private long snapshotRevision, snapshotStarted;
     private final long launched = System.nanoTime();
@@ -125,6 +129,9 @@ public final class PackagedVisualClient {
     private int visibilityAccentBefore;
     private LayoutPlanner.Side visibilitySideBefore;
     private boolean visibilitySeparateBefore;
+    private int guideStoneSlot = -1, guideLootCount;
+    private String guideInventoryBefore = "";
+    private final Map<String, Map<String, Object>> guideChestObservations = new LinkedHashMap<>();
 
     private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
     private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
@@ -134,7 +141,7 @@ public final class PackagedVisualClient {
     public PackagedVisualClient(IEventBus ignored) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
                 "The packaged client probe is restricted to its explicit free hosted fixture");
-        require(selectedGroups.equals("all") || guideOnly || focusOnly || fillRecoveryOnly, "Unknown packaged scenario selection: " + selectedGroups);
+        require(selectedGroups.equals("all") || guideOnly || guideChestOnly || focusOnly || fillRecoveryOnly, "Unknown packaged scenario selection: " + selectedGroups);
         try { Files.createDirectories(output); } catch (Exception error) { throw new IllegalStateException(error); }
         PackagedFixtures.setStatusReceiver(value -> {
             serverStatus = value; serverSequence++;
@@ -146,9 +153,134 @@ public final class PackagedVisualClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
                 initializations.merge(event.getScreen(), 1, Integer::sum));
-        if (worldVisibleOnly) worldVisibilityScenarios(); else if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
+        if (guideChestOnly) guideChestScenarios(); else if (worldVisibleOnly) worldVisibilityScenarios(); else if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
         if (guideOnly) steps.removeIf(step -> !List.of("bootstrap", "item-guide", "server-summary").contains(step.group()));
         manifest();
+    }
+
+    private void guideChestScenarios() {
+        step("bootstrap", "Prepare only the existing source-acquisition fixture", () -> { resize(1000, 750, 3); command("prepare"); },
+                () -> serverAt("prepared") && serverAt("guide_sources_verified") && mc.screen == null
+                    && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+                "Unchanged IIM JAR, approved synthetic resources, loaded vanilla chest table and exact existing dependency pins.", 120_000);
+        step("bootstrap", "Allow startup notifications to finish", () -> quietStarted = System.nanoTime(),
+                () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null,
+                "Reuse the completed world-visibility matrix; this scope exercises only the compact same-item acquisition path.");
+        step("guide-menu", "Open the actual compact crafting context", () -> command("craft"),
+                () -> mc.screen instanceof CraftingScreen && !expanded() && carriedEmpty() && nativeGridEmpty(), null,
+                "Existing fixture opens the actual crafting block; no synthetic recipe screen or direct guide call.");
+        step("guide-menu", "Keep the native EMI overlay populated", () -> edit(emiSearchBounds(), ""),
+                () -> emiSearchText().isEmpty() && !emiSearchFocused(), null, "Exact EMI/JEI stays enabled.");
+        step("guide-menu", "Open IIM through production Alt+R", () -> { retainGuideContext(); guideInventoryBefore = inventorySnapshot(); altR(); },
+                this::guideChestCard, null, "The already verified world-visible compact card remains in its actual native context.");
+        step("guide-menu", "Search the disabled synthetic recipe output", () -> searchIim("minecraft:emerald_block"),
+                () -> guideChestCard() && match("minecraft:emerald_block") >= 0, null, "Search is normal native text input.");
+        step("guide-menu", "Select the target item", () -> select("minecraft:emerald_block"),
+                () -> guideChestCard() && selected("minecraft:emerald_block") && recipeIndex("minecraft:emerald_block") >= 0, null,
+                "Other real active recipes for this item remain valid; only the condition-disabled stone recipe must be absent.");
+        step("guide-menu", "Read only the active emerald-block recipe", () -> chooseRecipe("minecraft:emerald_block"),
+                () -> {
+                    if (!guideChestCard() || !currentRecipeIs("minecraft:emerald_block")) return false;
+                    require(ClientCatalog.INSTANCE.all().stream().noneMatch(r -> r.id().equals(GuideChestFixture.DISABLED))
+                        && recipes().stream().noneMatch(r -> r.id().equals(GuideChestFixture.DISABLED)), "Client resurrected the disabled stone recipe");
+                    require(currentRecipe().inputs().size() == 9 && currentRecipe().inputs().stream().allMatch(
+                        input -> input.alternatives().stream().anyMatch(stack -> stack.is(Items.EMERALD))), "The displayed active recipe is not nine emeralds");
+                    recordGuideChest("active-recipe"); return true;
+                }, "guide-chest-01-active-only-recipes", "Visible legitimate recipe uses nine emeralds; disabled one-stone recipe is absent from the actual catalog and item list.");
+        step("guide-menu", "Open How to get through its rendered button", this::clickGet,
+                () -> guideChestCard() && guideReady() && selected("minecraft:emerald_block"), null,
+                "Normal player-facing Get control, with native populated-overlay hit testing.");
+        step("guide-menu", "Find the same item's actual alternate chest source", () -> searchIim("intersection"),
+                () -> {
+                    if (!guideChestCard() || !guideReady() || !iimEditor().getValue().equals("intersection")) return false;
+                    var sources = ClientGuide.INSTANCE.sources("intersection");
+                    if (sources.stream().noneMatch(s -> s.kind().equals("chest") && s.sourceId().equals(GuideChestFixture.ALTERNATE.toString()))) return false;
+                    require(ClientGuide.INSTANCE.sources("").stream().noneMatch(s -> s.sourceId().equals(GuideChestFixture.DISABLED.toString())),
+                        "The visible guide advertises the disabled recipe");
+                    recordGuideChest("alternate-guide"); return true;
+                }, "guide-chest-02-alternate-source", "Compact world-visible Guide names the actual loaded intersection chest table as conditional evidence for this same emerald-block item.");
+        step("guide-menu", "Return through the real compact Collapse control", () -> visibilityClick("Collapse / return"),
+                () -> { guideContextIntact(); return !expanded() && carriedEmpty() && inventorySnapshot().equals(guideInventoryBefore); },
+                null, "Return to the same native crafting menu with untouched inventory.");
+        step("guide-craft", "Pick up the one original stone", () -> {
+            for (int i = 0; i < mc.player.containerMenu.slots.size(); i++) {
+                var slot = mc.player.containerMenu.getSlot(i);
+                if (slot.container == mc.player.getInventory() && slot.getItem().is(Items.STONE)) { guideStoneSlot = i; break; }
+            }
+            require(guideStoneSlot >= 0 && slotIs(guideStoneSlot, "minecraft:stone", 1), "Original one-stone fixture input is missing");
+            clickNativeSlot(guideStoneSlot);
+        }, () -> carried("minecraft:stone", 1) && nativeGridEmpty(), null, "Ordinary native inventory pickup; no fill request or inventory write.");
+        step("guide-craft", "Attempt the disabled one-stone craft normally", () -> clickNativeSlot(1),
+                () -> {
+                    guideContextIntact();
+                    if (!carriedEmpty() || !slotIs(1, "minecraft:stone", 1) || !slotIs(0, "minecraft:stone_button", 1)) return false;
+                    for (int i = 2; i <= 9; i++) require(mc.player.containerMenu.getSlot(i).getItem().isEmpty(), "Unexpected extra crafting ingredient");
+                    recordGuideChest("disabled-native-craft"); return true;
+                }, "guide-chest-03-disabled-native-craft", "Actual one-stone input shows the legitimate stone-button preview, never the disabled emerald-block output. No output is taken.");
+        step("guide-craft", "Verify rejected crafting state independently", () -> command("verify_guide_stone"),
+                this::replyAfterCommand, null, "Server confirms the legitimate preview, absent disabled result and exact item/component conservation.");
+        step("guide-craft", "Recover the unchanged stone", () -> clickNativeSlot(1),
+                () -> carried("minecraft:stone", 1) && nativeGridEmpty(), null, "Native click retrieves the same ingredient.");
+        step("guide-craft", "Return the stone to its original inventory slot", () -> clickNativeSlot(guideStoneSlot),
+                () -> carriedEmpty() && nativeGridEmpty() && inventorySnapshot().equals(guideInventoryBefore), null,
+                "Original inventory restored by player input.");
+        step("guide-craft", "Close the native crafting menu", () -> key("Escape"),
+                () -> mc.screen == null && carriedEmpty(), null, "Ordinary Escape closes the menu.");
+        step("guide-loot", "Approach the still-unopened source chest", () -> command("guide_chest_ready"),
+                () -> replyAfterCommand() && mc.screen == null && mc.hitResult instanceof BlockHitResult hit
+                    && hit.getBlockPos().equals(GuideChestFixture.CHEST), null,
+                "Fixture positioning only; crosshair must target the fresh chest before the real right-click. No command opens or rolls it.");
+        step("guide-loot", "Open the fresh chest with the native use button", () -> enqueue("click", "3"),
+                () -> {
+                    if (!(mc.screen instanceof ContainerScreen) || !(mc.player.containerMenu instanceof ChestMenu) || !carriedEmpty()) return false;
+                    guideLootCount = guideChestTargetCount();
+                    if (guideLootCount <= 0 || inventoryCount("minecraft:emerald_block") != 0) return false;
+                    recordGuideChest("actual-opened-chest"); return true;
+                }, "guide-chest-04-actual-loot", "Actual native chest generation produces the Guide's target item from the loaded table; no output is injected.");
+        step("guide-loot", "Verify the native chest generation on the server", () -> command("verify_guide_chest_open"),
+                this::replyAfterCommand, null, "The server checks the consumed loot marker and complete generated stack/components against fixture seed provenance.");
+        step("guide-loot", "Collect the generated target stacks through native shift-click", () -> {
+            for (int i = 0; i < 27; i++) if (mc.player.containerMenu.getSlot(i).getItem().is(Items.EMERALD_BLOCK)) {
+                enqueue("keydown", "Shift_L"); clickNativeSlot(i); enqueue("keyup", "Shift_L");
+            }
+        }, () -> carriedEmpty() && guideChestTargetCount() == 0 && inventoryCount("minecraft:emerald_block") == guideLootCount,
+                null, "Ordinary player collection; unrelated chest contents remain in place.");
+        step("guide-loot", "Verify acquisition and all item components", () -> command("verify_guide_collected"),
+                () -> {
+                    if (!replyAfterCommand() || guideChestTargetCount() != 0 || inventoryCount("minecraft:emerald_block") != guideLootCount) return false;
+                    recordGuideChest("ordinary-acquisition"); return true;
+                }, "guide-chest-05-collected", "The same ordinary player obtained the alternate-source item while the disabled recipe remained inactive; server verifies no loss or duplication.");
+        step("server-summary", "Finish only the source-acquisition scope", () -> command("finish"),
+                () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+                "No recipe-fill, Protein, Storage or full UI/performance matrix repeated.");
+    }
+
+    private boolean guideChestCard() {
+        if (!expanded() || !separate() || mc.getWindow().getGuiScale() != 3) return false;
+        guideContextIntact();
+        require(bounds().equals(new Rect(41, 10, 252, 230)), "The unchanged world-visible compact card moved or covered its world margins");
+        return true;
+    }
+    private int guideChestTargetCount() {
+        if (!(mc.player.containerMenu instanceof ChestMenu)) return -1;
+        int count = 0;
+        for (int i = 0; i < 27; i++) if (mc.player.containerMenu.getSlot(i).getItem().is(Items.EMERALD_BLOCK)) count += mc.player.containerMenu.getSlot(i).getItem().getCount();
+        return count;
+    }
+    private void recordGuideChest(String name) {
+        Map<String, Object> row = new LinkedHashMap<>(uiEvidence());
+        row.put("inventory", inventorySnapshot()); row.put("target_in_inventory", inventoryCount("minecraft:emerald_block"));
+        row.put("cursor_empty", carriedEmpty()); row.put("disabled_catalog_recipe_absent", ClientCatalog.INSTANCE.all().stream().noneMatch(r -> r.id().equals(GuideChestFixture.DISABLED)));
+        if (expanded()) {
+            row.put("panel_bounds", bounds()); row.put("active_item_recipe_ids", recipes().stream().map(r -> r.id().toString()).toList());
+            row.put("same_native_context", mc.screen == retainedGuide.screen() && mc.player.containerMenu == retainedGuide.menu());
+        }
+        if (mc.player.containerMenu instanceof ChestMenu) row.put("target_in_chest", guideChestTargetCount());
+        if (mc.screen instanceof CraftingScreen) {
+            row.put("native_output", stackId(mc.player.containerMenu.getSlot(0).getItem()));
+            row.put("native_output_count", mc.player.containerMenu.getSlot(0).getItem().getCount());
+        }
+        guideChestObservations.put(name, row);
     }
 
     private void worldVisibilityScenarios() {
@@ -1326,7 +1458,8 @@ public final class PackagedVisualClient {
     private void complete() {
         long successfulCaptures = captures.stream().filter(entry -> !Boolean.TRUE.equals(entry.get("failure_evidence"))).count();
         boolean serverPassed = serverStatus != null && serverStatus.finished() && !serverStatus.failed()
-                && (fillRecoveryOnly ? serverStatus.storage() && serverStatus.fill() && serverAt("cursor_refusal_verified") && !serverStatus.brew() && !serverStatus.sources()
+                && (guideChestOnly ? serverStatus.sources() && serverAt("guide_collected_verified") && !serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
+                : fillRecoveryOnly ? serverStatus.storage() && serverStatus.fill() && serverAt("cursor_refusal_verified") && !serverStatus.brew() && !serverStatus.sources()
                 : focusOnly ? serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
                 : serverStatus.sources() && (guideOnly || serverStatus.storage() && serverStatus.fill() && serverStatus.brew()));
         if (successfulCaptures != expectedCaptures || !serverPassed) failures.add(Map.of("group", "completion", "step", "coverage",
@@ -1401,6 +1534,10 @@ public final class PackagedVisualClient {
             case "verify_fill" -> "fill_verified";
             case "verify_cursor_refusal" -> "cursor_refusal_verified";
             case "verify_brew" -> "brew_verified";
+            case "verify_guide_stone" -> "guide_stone_verified";
+            case "guide_chest_ready" -> "guide_chest_ready";
+            case "verify_guide_chest_open" -> "guide_chest_open_verified";
+            case "verify_guide_collected" -> "guide_collected_verified";
             default -> "";
         };
         mc.getConnection().sendCommand("iim_packaged " + suffix);
@@ -1696,6 +1833,13 @@ public final class PackagedVisualClient {
                 "initial_guide_revision", snapshotRevision, "current_guide_revision", ClientGuide.INSTANCE.revision()));
         if (searchInputOnly) data.put("search_input", searchMetrics());
         if (worldVisibleOnly) data.put("world_visibility", visibilityEvidence());
+        if (guideChestOnly) {
+            data.put("focus_phase", focusBaseline ? "baseline" : "candidate"); data.put("protein_and_fill_executed", false);
+            data.put("guide_chest", Map.of("observations", guideChestObservations, "native_toolbar_clicks", visibilityClicks,
+                "disabled_recipe", GuideChestFixture.DISABLED.toString(), "target_item", GuideChestFixture.TARGET.toString(),
+                "alternate_source", GuideChestFixture.ALTERNATE.toString(), "world_visibility_matrix_reused", true,
+                "source_scope", "Existing synthetic false recipe plus actual vanilla intersection chest table; not live pack rules"));
+        }
         if (fillRecoveryOnly) {
             data.put("focus_phase", focusBaseline ? "baseline" : "candidate");
             data.put("protein_executed", false); data.put("recipe_fill_executed", true);

@@ -77,11 +77,12 @@ public final class PackagedFixtures {
     private final String groups = System.getProperty("iim.packaged.groups", "all");
     private String verifiedIimSha256;
     private Session session;
+    private GuideChestFixture guideChest;
 
     public PackagedFixtures(IEventBus modBus) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
             "Packaged verification is restricted to the explicitly authorized hosted run");
-        require(groups.equals("all") || groups.equals("guide-only") || focusOnly() || fillRecoveryOnly(), "Unknown packaged verification scope: " + groups);
+        require(groups.equals("all") || groups.equals("guide-only") || guideChestOnly() || focusOnly() || fillRecoveryOnly(), "Unknown packaged verification scope: " + groups);
         verifyRuntimeJar();
         modBus.addListener(this::packs);
         modBus.addListener(this::network);
@@ -124,12 +125,20 @@ public final class PackagedFixtures {
             .then(command("craft", this::craft)).then(command("brewing", this::brewing))
             .then(command("verify_storage", this::verifyStorage)).then(command("verify_fill", this::verifyFill))
             .then(command("verify_cursor_refusal", this::verifyCursorRefusal))
+            .then(command("verify_guide_stone", player -> { current(player); guideChest.verifyStone(player); send(player, "guide_stone_verified", "Ordinary one-stone input shows only the legitimate stone button, never the disabled emerald block; original item/components conserved"); }))
+            .then(command("guide_chest_ready", player -> { current(player); guideChest.readyChest(player); send(player, "guide_chest_ready", "Restored inventory; same player positioned in reach of the unopened chest for native right-click"); }))
+            .then(command("verify_guide_chest_open", player -> { current(player); guideChest.verifyOpened(player); send(player, "guide_chest_open_verified", "Actual native chest open generated the effective table's target loot"); }))
+            .then(command("verify_guide_collected", player -> { current(player); guideChest.verifyCollected(player); send(player, "guide_collected_verified", "Native target-stack collection preserves all item/component totals"); }))
             .then(command("verify_brew", this::verifyBrew)).then(command("finish", this::finish)));
     }
     private com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> command(String name, Consumer<ServerPlayer> action) {
         return Commands.literal(name).executes(context -> {
             ServerPlayer player = context.getSource().getPlayerOrException();
             try {
+                require(guideChestOnly() || !List.of("verify_guide_stone", "guide_chest_ready", "verify_guide_chest_open", "verify_guide_collected").contains(name),
+                    "Source-acquisition observations require the guide-chest fixture: " + name);
+                require(!guideChestOnly() || List.of("prepare", "craft", "verify_guide_stone", "guide_chest_ready", "verify_guide_chest_open", "verify_guide_collected", "finish").contains(name),
+                    "Guide/chest scope must not repeat Storage, fill, brewing or other gameplay checks: " + name);
                 // A native crafting screen may host the guide without executing its fill scenario.
                 require(!guideOnly() || name.equals("prepare") || name.equals("craft") || name.equals("finish"),
                     "Command is outside the guide-only verification scope: " + name);
@@ -182,6 +191,7 @@ public final class PackagedFixtures {
         selectEmptyHand(player);
         player.awardRecipes(List.of(player.server.getRecipeManager().byKey(ResourceLocation.parse("minecraft:oak_planks")).orElseThrow()));
         player.inventoryMenu.broadcastChanges();
+        if (guideChestOnly()) { guideChest = new GuideChestFixture(output); guideChest.prepare(player); }
         send(player, "prepared", limitedInputFixture()
             ? "Real owned Storage cube and native crafting table; controlled survival inventory; no brewing inputs or scenario"
             : "Real owned Storage cube, crafting table and empty brewing stand; controlled survival inventory");
@@ -315,6 +325,13 @@ public final class PackagedFixtures {
             fail(player, "server_watch", new IllegalStateException("The isolated packaged fixture exceeded its eight-minute server watchdog"));
             return;
         }
+        if (guideChestOnly() && !session.sourceCheckAttempted && ServerCatalog.isReady(player.server) && ItemGuideService.isReady(player.server)) {
+            session.sourceCheckAttempted = true;
+            try {
+                guideChest.validateSourcesAndSeed(player); session.sources = true;
+                send(player, "guide_sources_verified", "Unchanged synthetic fixture excludes disabled recipe/loot and private table; loaded intersection chest source supplies the same emerald-block item");
+            } catch (RuntimeException error) { fail(player, "guide_chest_sources", error); }
+        }
         if (!limitedInputFixture() && !session.sourceCheckAttempted && ServerCatalog.isReady(player.server) && ItemGuideService.isReady(player.server)) {
             session.sourceCheckAttempted = true;
             try { validateSources(player); }
@@ -362,7 +379,8 @@ public final class PackagedFixtures {
     }
     private void finish(ServerPlayer player) {
         current(player);
-        boolean requiredPassed = fillRecoveryOnly() ? session.storage && session.cursorRefusal && session.fill
+        boolean requiredPassed = guideChestOnly() ? session.sources && guideChest != null && guideChest.passed()
+            : fillRecoveryOnly() ? session.storage && session.cursorRefusal && session.fill
             : focusOnly() ? session.storage : session.sources && (guideOnly() || session.storage && session.fill && session.brew);
         if (!requiredPassed) {
             session.failed = true;
@@ -373,6 +391,7 @@ public final class PackagedFixtures {
             : "Required packaged server checks passed for scope " + groups + "; screenshots remain separate actual client evidence");
         if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: scope=" + groups + " storage=" + session.storage + " fill=" + session.fill
             + " brew=" + session.brew + " sources=" + session.sources + " failures=" + session.failures);
+        else if (guideChestOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-chest; existing disabled stone recipe excluded; same-item alternative chest source shown; native craft offers only legitimate stone-button preview; fresh chest opened and actual loot collected with item/components conserved; no fill or Protein");
         else if (fillRecoveryOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-recovery; actual Storage reopen plus cursor refusal then same-menu native fill; inventory/components conserved; output untaken; no Protein or source checks");
         else if (focusOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=" + groups + "; actual Storage inventory conserved; fill=false brew=false sources=false; earlier green checks reused separately");
         else if (guideOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-only; exact delivered JAR; actual enabled evoker source"
@@ -381,10 +400,12 @@ public final class PackagedFixtures {
     }
 
     private boolean guideOnly() { return groups.equals("guide-only"); }
+    private boolean guideChestOnly() { return groups.equals("guide-chest"); }
     private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only") || groups.equals("search-input") || groups.equals("world-visible"); }
     private boolean fillRecoveryOnly() { return groups.equals("fill-recovery"); }
-    private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly(); }
-    private List<String> requiredChecks() { return fillRecoveryOnly() ? List.of("storage", "cursor_refusal", "fill")
+    private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly() || guideChestOnly(); }
+    private List<String> requiredChecks() { return guideChestOnly() ? List.of("sources", "disabled_native_craft", "alternate_chest_acquisition")
+        : fillRecoveryOnly() ? List.of("storage", "cursor_refusal", "fill")
         : focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
     private void verifyRuntimeJar() {
@@ -436,17 +457,19 @@ public final class PackagedFixtures {
         report.put("tested_flags", Map.of("storage", session.storage, "fill", session.fill, "brew", session.brew, "sources", session.sources,
             "cursor_refusal", session.cursorRefusal));
         report.put("check_outcomes", Map.of(
-            "storage", guideOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
-            "fill", guideOnly() || focusOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
+            "storage", guideOnly() || guideChestOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
+            "fill", guideOnly() || focusOnly() || guideChestOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
             "brew", guideOnly() || limitedInputFixture() ? "not_executed" : session.brew ? "passed" : "not_passed",
-            "sources", limitedInputFixture() ? "not_executed" : session.sources ? "passed" : "not_passed",
+            "sources", limitedInputFixture() && !guideChestOnly() ? "not_executed" : session.sources ? "passed" : "not_passed",
             "cursor_refusal", !fillRecoveryOnly() ? "not_executed" : session.cursorRefusal ? "passed" : "not_passed"));
         if (fillRecoveryOnly()) report.put("fill_recovery", Map.of("original_menu_id", session.fillMenuId,
             "current_menu_id", player.containerMenu.containerId, "cursor_refusal_verified", session.cursorRefusal,
             "same_menu_retry_verified", session.fill && session.cursorRefusal && player.containerMenu.containerId == session.fillMenuId,
             "storage_ui_executed", session.storageOpened, "storage_fill_executed", false,
             "fixture_command_inventory_writes_after_prepare", false));
-        report.put("reference_scope", "Original November 11 Pasture rule in a fresh hosted world; not a claim about live-pack installation");
+        report.put("reference_scope", guideChestOnly() ? "Unchanged synthetic enabled/disabled resources and a loaded vanilla same-item chest source; not live-pack rules or a naturally generated structure"
+            : "Original November 11 Pasture rule in a fresh hosted world; not a claim about live-pack installation");
+        if (guideChestOnly()) report.put("guide_chest_acquisition_passed", guideChest != null && guideChest.passed());
         report.put("actual_storage_block", "anyastorage:uwu_cube"); report.put("actual_storage_class", "dev.anya.storage.StoreMenu");
         report.put("brew_inputs_inserted_by_client", session.brewStartedTick >= 0); report.put("headless_results_are_not_screenshots", true);
         write("server-fixture.json", report);
