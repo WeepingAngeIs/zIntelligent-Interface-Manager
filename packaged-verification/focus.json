@@ -34,14 +34,18 @@
     "jar_artifact": "IIM-focus-tested-46838814107"
   },
   "last_completed": {
-    "scope": "world-visible",
-    "run": 46942175348,
-    "harness_commit": "5659f319461a200e78e247ee4df0a1f4f430932c",
+    "scope": "guide-chest",
+    "run": 47032515911,
+    "harness_commit": "c58037807c0c9fd80d3a3230702aa8506219fae2",
+    "evidence_collection_run": 47033686513,
+    "evidence_collection_commit": "031472e2b88c583ae058bada678af331e98f88f9",
     "production_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
-    "artifact": "IIM-focus-evidence-5659f319461a200e78e247ee4df0a1f4f430932c",
-    "jar_artifact": "IIM-focus-tested-46942175348",
+    "artifact": "IIM-focus-evidence-031472e2b88c583ae058bada678af331e98f88f9",
+    "artifact_run": 47033686513,
+    "jar_artifact": "IIM-focus-tested-47033686513",
     "candidate_sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15",
-    "result": "passed; 48 steps; 34 evidence checks; all 13 original captures visually reviewed; bounded item/recipe/Guide/Details and toolbar views, native input at both sizes, retained Alt+R recipe and Guide searches, exact Storage context and inventory preserved; do not repeat without a concrete new cause"
+    "result": "passed; 23 native steps, 32 evidence checks, all five original captures visually reviewed and preserved byte for byte; disabled synthetic stone recipe absent, active nine-emerald recipe retained, same-item intersection chest shown, native opening and collection obtained two emerald blocks with complete item/component conservation; collector repaired without replaying gameplay; do not repeat without a concrete new cause",
+    "limits": "Compact seeded disposable fixture only; no naturally generated structure or private live-pack rules, Storage fill, new Protein check, headless suite or viewer-removal clearance."
   },
   "reused_search": {
     "run": 46848337901,
@@ -95,7 +99,8 @@
     "fixtures": "Four existing src/gameTest JSON resources copied byte for byte into the test-only probe for this scope. Disabled recipe outputs emerald block; synthetic enabled/disabled chests output diamond and remain independent guards.",
     "matching_source": "Existing Minecraft 1.21.1 minecraft:chests/trial_chambers/intersection; require actual effective server table and Item Guide to confirm emerald blocks. No table override or invented recipe/output.",
     "gameplay": "Ordinary stone input must show only legitimate stone-button preview; target recipe remains absent. Then native right-click opens one fresh chest bound to the existing table and native shift-click collects its generated emerald blocks.",
-    "limits": "Fixture selects a bounded deterministic loot seed before native opening; seed prediction is setup, not gameplay proof. No naturally generated Trial Chamber, probability, private pack rule, Storage transfer, or viewer-removal claim."
+    "limits": "Fixture selects a bounded deterministic loot seed before native opening; seed prediction is setup, not gameplay proof. No naturally generated Trial Chamber, probability, private pack rule, Storage transfer, or viewer-removal claim.",
+    "status": "completed; exact candidate and ordinary same-item acquisition verified in last_completed"
   },
   "guide_chest_reuse": {
     "run": 47032515911,
