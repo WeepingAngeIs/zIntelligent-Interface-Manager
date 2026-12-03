@@ -468,7 +468,9 @@ jobs:
               'job': {k: original_job[k] for k in ('id', 'run_id', 'status', 'conclusion', 'steps')},
               'archive_sha256': archive_hash, 'archive_bytes': len(archive), 'gameplay_reexecuted': False}
           (root / 'original-actions.json').write_text(json.dumps(origin, indent=2) + '\n')
-          (root / 'original-workflow.log').write_bytes(api(f"actions/jobs/{reuse['job']}/logs"))
+          # Preserve the original colored CI log as file bytes, never terminal output.
+          (root / 'original-workflow.log').write_bytes(subprocess.check_output([
+              'gh', 'api', '--allow-escape-sequences', f"repos/{repo}/actions/jobs/{reuse['job']}/logs"]))
           download(pin['build_run_id'], pin['jar_artifact'], 'packaged-verification/inputs/candidate')
           download(pin['build_run_id'], pin['evidence_artifact'], 'build/reused-current-assembly')
           prior = focus['reused_world']

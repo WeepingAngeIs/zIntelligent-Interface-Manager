@@ -211,6 +211,8 @@ The workflow is red because the subsequent Python collector has an unclosed pare
 
 The recovery fixes the collector syntax and enables an evidence-only hosted job. It verifies the original run and successful gameplay steps through the Actions API, checks the downloaded original ZIP hash, and consolidates those unchanged captures with the previous passing batch and exact JAR. It launches no game/server, uses no Gradle or new dependency resolution, and repeats no native input or gameplay. Capture/runtime identity remains `c58037807c0c` / run `47032515911`; the collector's separate commit/run will be recorded explicitly. Successful collection is still pending.
 
+Evidence-only [run 47033507873](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/47033507873) passed the collector syntax check and original run/ZIP verification, then GitHub CLI refused to return colored workflow log bytes without its explicit escape-sequence option. The narrow correction applies that documented option only when piping the original controlled CI log straight into an artifact file, never to the terminal. Gameplay remains preserved and is not rerun.
+
 ## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.
