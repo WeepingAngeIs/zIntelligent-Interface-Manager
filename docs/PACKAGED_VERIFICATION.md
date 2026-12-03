@@ -262,13 +262,31 @@ The consolidated [IIM-focus-evidence-85a5f7556e8d4e0340b78581db59113f7deb0690 ar
 
 No positive-fill retry, Storage transfer, Protein, Guide/source, performance or broader UI suite was repeated. No headless checks ran here, so there is no new headless screenshot. This result is for ordinary vanilla crafting in the approved disposable fixture; it supplies no additional Storage parity or viewer-removal clearance. Do not repeat this completed case without a concrete new cause.
 
-## Pending partial-grid native Fill check
+## Completed partial-grid native Fill observation
 
-The existing exact `65ec65c120cf` JAR refuses occupied crafting grids with “Empty the crafting grid before filling. No items were moved.” Source inspection establishes this limitation, but earlier exact-candidate evidence does not cover the native partial-grid path. The branch and Actions are idle. The scoped `fill-partial` continuation will document the actual behavior with one ordinary native Fill click; it does not change production behavior or claim automatic completion of an occupied grid.
+**Automatic completion of an occupied compatible grid is unsupported on this exact JAR.** [Hosted run 47050417819](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/47050417819), test commit `2cf14f2ac153bd2aa11ae4786cd0e61a34490e2d`, verified the documented native refusal and item/component preservation: **19 native steps and 32 evidence checks passed**. This records the actual limitation; it is not a successful partial-grid completion claim.
 
-The existing approved disposable fixture retains all exact pins and the same JAR. Native clicks place two ordinary iron ingots in the top-left and top-right positions of the active unlocked iron-pickaxe recipe. Fourteen iron and thirty-two sticks remain available, so this is neither a shortage nor an invalid input pattern. A synthetic custom name on the existing diamond stack is set only during preparation. Pre/post server observations compare all 41 inventory and nine grid slots, counts and components, plus original total items, empty cursor/result and the same native menu. The actual Fill footer and complete Details must explain the refusal; Collapse must reveal the unchanged partial grid.
+The production candidate remains `65ec65c120cff37ab159a57cb1269d93cd5403a9`: `intelligent-interface-manager-1.21.1-0.1.0-test.65ec65c120cf.jar`, 170,712 bytes, SHA-256 `ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15`. The returned JAR's full hash and size were independently verified. Only the test probe compiled on standard free GitHub-hosted Ubuntu; no production rebuild or source change occurred. Minecraft 1.21.1, NeoForge 21.1.249, Java 21 and the existing exact approved Storage/EMI/JEI/Cobblemon dependency hashes were retained and verified at runtime.
 
-Five original compact captures are planned. All 104 prior originals remain under their original candidate/run identities. No successful-fill retry, earlier shortage, cursor recovery, Storage, Protein, Guide, headless or performance case repeats. This check is pending; automatic partial-grid completion remains unsupported on this exact JAR.
+The branch and Actions were idle, with no assigned duplicate. Prior positive-fill, occupied-cursor and exact-JAR shortage evidence did not cover the partial-grid path and was reused. An ordinary non-operator used native clicks to put one iron ingot in each top corner of the active unlocked iron-pickaxe pattern. Fourteen iron and thirty-two sticks remained available. The effective recipe's pattern and remaining ingredients were verified, so this was a compatible partial grid with sufficient materials. A custom name on the existing twelve-diamond stack supplied a real non-default component sentinel; it was set during preparation only.
+
+Native Alt+R/search/select displayed the intended pickaxe and actual Fill button. One physical Fill click returned **“Empty the crafting grid before filling. No items were moved.”** The entire instruction was readable in the compact footer and through the native Details button. Back/Collapse retained the same menu and original partial pattern. Independent server snapshots compared all **41 inventory and nine grid slots**, item counts and components. Every slot remained unchanged, including the named diamonds; original total items/components were conserved, the cursor/result stayed empty and no pickaxe or unintended ingredient appeared. There were no fixture inventory writes after preparation or direct calls to production fill.
+
+All five original captures at 1000 x 750 / GUI scale 3 were visually reviewed and their hashes checked. IIM's compact card keeps sky/platform margins visible.
+
+| Original capture in `packaged/` | Verified scene |
+| --- | --- |
+| `partial-01-native-before.png` | Two correctly positioned ingots, fourteen inventory ingots, empty result |
+| `partial-02-before-fill.png` | Selected active pickaxe recipe and rendered Fill button |
+| `partial-03-refusal-footer.png` | Complete occupied-grid refusal visible after the single click |
+| `partial-04-complete-refusal.png` | Native Details repeats the complete server instruction |
+| `partial-05-native-unchanged.png` | Original partial grid/inventory retained, no result/cursor |
+
+The before/after native PNGs are byte-identical; each retains its own actual capture step and provenance. The consolidated [IIM-focus-evidence-2cf14f2ac153bd2aa11ae4786cd0e61a34490e2d artifact](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/47050417819/artifacts/15693390710) contains **109 original PNG files**, including all 104 reused originals under their original identities and classifications. Native input logs, server pre/post slot/component snapshots, runtime identities and the 32-check manifest are included. ZIP SHA-256: `341a5fe93670cabeca1e0ebfb370dd3ce3a1a8bef93199afce5d9bf1c1a18ade`.
+
+[IIM-focus-tested-47050417819](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/47050417819/artifacts/15693281070) contains the unchanged exact JAR and verification manifest. ZIP SHA-256: `be9b75fb68b16dfee4e6cb7f515e8e93e2cecd57f2b5c46ffa5332ab0bc7c262`.
+
+This completed safety observation must not be repeated without a concrete new cause. No successful-fill retry, prior shortage/cursor case, Storage transfer, Protein, Guide/source, full-pack performance or broad UI matrix ran. No headless checks ran, so there is no new headless screenshot. This result grants no viewer-removal clearance.
 
 ## Limits retained in the report
 

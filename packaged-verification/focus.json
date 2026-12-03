@@ -34,18 +34,19 @@
     "jar_artifact": "IIM-focus-tested-46838814107"
   },
   "last_completed": {
-    "scope": "fill-shortage",
-    "run": 47047886174,
-    "harness_commit": "85a5f7556e8d4e0340b78581db59113f7deb0690",
+    "scope": "fill-partial",
+    "run": 47050417819,
+    "harness_commit": "2cf14f2ac153bd2aa11ae4786cd0e61a34490e2d",
     "production_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
-    "artifact": "IIM-focus-evidence-85a5f7556e8d4e0340b78581db59113f7deb0690",
-    "artifact_id": 15691326807,
-    "artifact_run": 47047886174,
-    "jar_artifact": "IIM-focus-tested-47047886174",
-    "jar_artifact_id": 15692115483,
+    "artifact": "IIM-focus-evidence-2cf14f2ac153bd2aa11ae4786cd0e61a34490e2d",
+    "artifact_id": 15693390710,
+    "artifact_run": 47050417819,
+    "jar_artifact": "IIM-focus-tested-47050417819",
+    "jar_artifact_id": 15693281070,
     "candidate_sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15",
-    "result": "passed; 14 native steps, 26 evidence checks, four original captures visually reviewed; one physical hopper Fill click with sixteen iron and no chest. Footer reports shortage and native Details visibly names Missing: 1 x Chest. All 41 inventory slots retained item/count/components, same menu and empty grid/result/cursor. Prior 100 originals retained with original provenance; do not repeat without a concrete new cause.",
-    "limits": "One compact ordinary vanilla-crafting shortage in the approved exact dependency fixture. Plain stacks with their actual components compared; no new specially modified-component, positive-fill, Storage transfer, Protein, Guide, headless, performance or viewer-removal claim."
+    "result": "Documented native occupied-grid refusal verified: 19 native steps and 32 evidence checks passed; five original captures visually reviewed. One physical Fill click on two correctly positioned iron ingots with sufficient iron/sticks returned the empty-grid instruction. All 41 inventory and nine grid slots, counts and components, including twelve custom-named diamonds, were unchanged. Original partial pattern retained; no result or cursor item. Prior 104 originals preserved. Do not repeat without a concrete new cause.",
+    "automatic_partial_grid_completion_supported": false,
+    "limits": "Safety/refusal observation only. Exact JAR requires an empty grid and does not automatically complete the compatible partial recipe. Compact ordinary native crafting with approved dependency fixture; no positive-fill retry, shortage, Storage transfer, Protein, Guide, headless, performance or viewer-removal claim."
   },
   "reused_search": {
     "run": 46848337901,
@@ -124,7 +125,7 @@
     "documented_rule": "SafeRecipeFill preflight refuses a missing ordinary ingredient before native placement. Feedback identifies missing requirements; available items and all components remain untouched.",
     "fixture": "Existing approved inventory: sixteen iron ingots, no chest or hopper. Unlock the active hopper recipe during setup so the shortage guard is exercised. No inventory edits after prepare.",
     "native_path": "One physical Fill click, visible footer, actual Details button, native Collapse, same-menu server snapshot comparison; no successful retry/control or broader suite.",
-    "status": "completed; exact candidate verified in run 47047886174, recorded in last_completed; no rerun required"
+    "status": "completed; exact candidate verified in run 47047886174, preserved in completed_fill_shortage; no rerun required"
   },
   "completed_guide_chest": {
     "scope": "guide-chest",
@@ -152,6 +153,20 @@
     "documented_rule": "Exact SafeRecipeFill requires an empty grid. One native request must visibly refuse without altering the partial grid; this does not certify automatic partial-grid completion.",
     "fixture": "Native clicks place one ordinary iron ingot in top-left and top-right pickaxe positions, leaving fourteen iron and thirty-two sticks available. Existing twelve diamonds carry a synthetic custom-name sentinel set only during preparation.",
     "native_path": "Actual crafting screen, native left/right clicks, Alt+R/search/select/Fill once, Details, Back and Collapse; independent pre/post server snapshots of all 41 inventory and nine grid slots.",
-    "status": "pending hosted verification"
+    "status": "completed; native refusal and item/component preservation verified in run 47050417819; automatic partial-grid completion unsupported on the exact JAR"
+  },
+  "completed_fill_shortage": {
+    "scope": "fill-shortage",
+    "run": 47047886174,
+    "harness_commit": "85a5f7556e8d4e0340b78581db59113f7deb0690",
+    "production_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
+    "artifact": "IIM-focus-evidence-85a5f7556e8d4e0340b78581db59113f7deb0690",
+    "artifact_id": 15691326807,
+    "artifact_run": 47047886174,
+    "jar_artifact": "IIM-focus-tested-47047886174",
+    "jar_artifact_id": 15692115483,
+    "candidate_sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15",
+    "result": "passed; 14 native steps, 26 evidence checks, four original captures visually reviewed; one physical hopper Fill click with sixteen iron and no chest. Footer reports shortage and native Details visibly names Missing: 1 x Chest. All 41 inventory slots retained item/count/components, same menu and empty grid/result/cursor. Prior 100 originals retained with original provenance; do not repeat without a concrete new cause.",
+    "limits": "One compact ordinary vanilla-crafting shortage in the approved exact dependency fixture. Plain stacks with their actual components compared; no new specially modified-component, positive-fill, Storage transfer, Protein, Guide, headless, performance or viewer-removal claim."
   }
 }
