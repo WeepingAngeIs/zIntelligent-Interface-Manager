@@ -36,6 +36,7 @@ jobs:
       focus: ${{ steps.scope.outputs.focus }}
       focus_build: ${{ steps.scope.outputs.focus_build }}
       focus_groups: ${{ steps.scope.outputs.focus_groups }}
+      guide_evidence_only: ${{ steps.scope.outputs.guide_evidence_only }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -52,6 +53,7 @@ jobs:
           import json, os, subprocess
           from pathlib import Path
           focus = focus_build = False
+          guide_evidence_only = False
           focus_groups = 'focus'
           changed = []
           if os.environ['IIM_EVENT'] == 'workflow_dispatch':
@@ -85,6 +87,9 @@ jobs:
                   raise SystemExit('Focus-only scope cannot reuse earlier logic checks after these changes: ' + str(production_changes))
               focus, focus_build = True, focus_config['candidate_source'] == 'build'
               focus_groups = focus_config.get('groups', 'focus')
+              guide_evidence_only = focus_groups == 'guide-chest' and bool(focus_config.get('guide_chest_reuse'))
+              if guide_evidence_only and focus_build:
+                  raise SystemExit('Evidence-only collection must keep the original pinned product JAR')
               if not focus_build:
                   pin = json.loads(Path('packaged-verification/candidate.json').read_text())
                   changed_from_pin = subprocess.check_output(['git', 'diff', '--name-only', pin['production_commit'], 'HEAD',
@@ -95,6 +100,7 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'core={str(core).lower()}\npackaged={str(packaged).lower()}\nfocus={str(focus).lower()}\nfocus_build={str(focus_build).lower()}\n')
               output.write(f'focus_groups={focus_groups}\n')
+              output.write(f'guide_evidence_only={str(guide_evidence_only).lower()}\n')
           print(f'Core={core}; packaged={packaged}; focus={focus}; focus build={focus_build}; groups={focus_groups}. Only fill-recovery permits its new refusal/retry path; other focus scopes exclude fill.')
           PY
 
@@ -301,7 +307,7 @@ jobs:
 
   focus-compatibility:
     needs: [verification-scope, focus-build]
-    if: ${{ !cancelled() && github.event.repository.private == false && needs.verification-scope.outputs.focus == 'true' && (needs.focus-build.result == 'success' || needs.verification-scope.outputs.focus_build == 'false') }}
+    if: ${{ !cancelled() && github.event.repository.private == false && needs.verification-scope.outputs.focus == 'true' && needs.verification-scope.outputs.guide_evidence_only != 'true' && (needs.focus-build.result == 'success' || needs.verification-scope.outputs.focus_build == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -400,6 +406,78 @@ jobs:
           else
             python3 scripts/collect_focus_evidence.py
           fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: IIM-focus-evidence-${{ github.sha }}
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: IIM-focus-tested-${{ github.run_id }}
+          path: packaged-verification/inputs/candidate/
+          if-no-files-found: error
+          retention-days: 7
+
+  guide-evidence-consolidation:
+    needs: verification-scope
+    if: github.event.repository.private == false && needs.verification-scope.outputs.guide_evidence_only == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate the collector syntax without starting Minecraft
+        run: python3 -m py_compile scripts/collect_guide_chest_evidence.py
+      - name: Reuse the completed native acquisition and original inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, io, json, os, subprocess, zipfile
+          from pathlib import Path
+          repo = os.environ['GITHUB_REPOSITORY']
+          focus = json.loads(Path('packaged-verification/focus.json').read_text())
+          pin = json.loads(Path('packaged-verification/candidate.json').read_text())
+          reuse = focus['guide_chest_reuse']
+          def api(path):
+              return subprocess.check_output(['gh', 'api', f'repos/{repo}/' + path])
+          def download(run, name, path):
+              subprocess.run(['gh', 'run', 'download', str(run), '--repo', repo, '--name', name, '--dir', path], check=True)
+          original_run = json.loads(api(f"actions/runs/{reuse['run']}"))
+          original_job = json.loads(api(f"actions/jobs/{reuse['job']}"))
+          assert original_run['head_sha'] == reuse['harness_commit'] and original_run['status'] == 'completed'
+          assert original_job['run_id'] == reuse['run'] and original_job['status'] == 'completed'
+          steps = {s['name']: s['conclusion'] for s in original_job['steps']}
+          assert all(steps.get(name) == 'success' for name in ('Reuse exact inputs and the already green evidence',
+              'Compile only the focused input probe', 'Exercise only the selected input continuation'))
+          assert steps.get('Consolidate current captures and unchanged earlier evidence') == 'failure'
+          archive = api(f"actions/artifacts/{reuse['artifact_id']}/zip")
+          archive_hash = hashlib.sha256(archive).hexdigest()
+          assert archive_hash == reuse['artifact_sha256'] and len(archive) == reuse['artifact_bytes']
+          root = Path('build/evidence'); root.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(io.BytesIO(archive)) as z:
+              for name in z.namelist():
+                  assert (root / name).resolve().is_relative_to(root.resolve())
+              z.extractall(root)
+          origin = {'run': {k: original_run[k] for k in ('id', 'head_sha', 'status', 'conclusion', 'html_url')},
+              'job': {k: original_job[k] for k in ('id', 'run_id', 'status', 'conclusion', 'steps')},
+              'archive_sha256': archive_hash, 'archive_bytes': len(archive), 'gameplay_reexecuted': False}
+          (root / 'original-actions.json').write_text(json.dumps(origin, indent=2) + '\n')
+          (root / 'original-workflow.log').write_bytes(api(f"actions/jobs/{reuse['job']}/logs"))
+          download(pin['build_run_id'], pin['jar_artifact'], 'packaged-verification/inputs/candidate')
+          download(pin['build_run_id'], pin['evidence_artifact'], 'build/reused-current-assembly')
+          prior = focus['reused_world']
+          download(prior['run'], prior['artifact'], 'build/reused-guide-world')
+          download(prior['run'], prior['jar_artifact'], 'build/reused-guide-world-jar')
+          print('Reusing the original 23 passed native steps and five captures; no client, server, Gradle or gameplay rerun.')
+          PY
+      - name: Validate and consolidate the unchanged original evidence
+        run: python3 scripts/collect_guide_chest_evidence.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

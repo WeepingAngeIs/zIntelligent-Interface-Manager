@@ -13,8 +13,9 @@ if os.environ.get('GITHUB_ACTIONS') != 'true':
 root = Path('build/evidence')
 current = root / 'packaged'
 current.mkdir(parents=True, exist_ok=True)
-commit = os.environ['GITHUB_SHA']
-run = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+collection_commit = os.environ['GITHUB_SHA']
+collection_run = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+commit, run = collection_commit, collection_run
 checks, diagnostics = [], []
 
 
@@ -54,6 +55,22 @@ def copy_reports(source, destination):
 
 pin = read(Path('packaged-verification/candidate.json'))
 focus = read(Path('packaged-verification/focus.json'))
+reuse = focus.get('guide_chest_reuse')
+origin = {}
+if reuse:
+    # Evidence-only recovery keeps the actual capture/runtime identity. Never
+    # relabel already completed gameplay as a new client run.
+    commit = reuse['harness_commit']
+    run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{reuse['run']}"
+    origin = read(root / 'original-actions.json')
+    check('original_failed_consolidation_provenance', origin.get('run', {}).get('id') == reuse['run']
+          and origin.get('run', {}).get('head_sha') == commit and origin.get('run', {}).get('status') == 'completed'
+          and origin.get('run', {}).get('conclusion') == 'failure' and origin.get('job', {}).get('id') == reuse['job']
+          and origin.get('job', {}).get('run_id') == reuse['run']
+          and origin.get('archive_sha256') == reuse['artifact_sha256'])
+    unchanged_probe = subprocess.check_output(['git', 'diff', '--name-only', commit, 'HEAD', '--',
+        'packaged-verification/src', 'packaged-verification/build.gradle', 'src/gameTest'], text=True).splitlines()
+    check('passed_gameplay_probe_not_changed_or_reexecuted', not unchanged_probe, unchanged_probe)
 candidate_dir = Path('packaged-verification/inputs/candidate')
 candidate = candidate_dir / pin.get('filename', 'missing.jar')
 check('exact_candidate_bytes', candidate.is_file() and digest(candidate) == pin.get('sha256') and candidate.stat().st_size == pin.get('bytes'))
@@ -164,7 +181,7 @@ for row in probe.get('captures', []):
     verified = verified and row.get('harness_commit') == commit and row.get('actions_run') == run
     successful = verified and row.get('failure_evidence') is False and any(r.get('step') == row.get('scenario') and r.get('status') == 'passed' for r in results)
     captures.append({'path': 'packaged/' + name, 'original_verified': verified, 'successful': successful, **row})
-check('five_original_current_captures', {r['file'] for r in captures} == names and len(captures) == 5 and all(r['successful'] for r in captures)
+check('five_original_current_captures', {r['file'] for r in captures} == names and len(captures) == 5 and all(r['successful'] for r in captures))
 observations = probe.get('guide_chest', {}).get('observations', {})
 recipe = observations.get('active-recipe', {})
 guide = observations.get('alternate-guide', {})
@@ -189,12 +206,23 @@ commands = [r.get('command', []) for r in probe.get('input_log', [])]
 check('ordinary_os_mouse_and_keyboard_input_recorded', any(c[-2:] == ['click', '3'] for c in commands)
       and any(c[-2:] == ['keydown', 'Shift_L'] for c in commands) and any(c[-2:] == ['click', '1'] for c in commands)
       and any(c[-1:] == ['Escape'] for c in commands) and probe.get('item_guide_click_regression'))
-for step in ('INPUTS', 'COMPILE', 'VISUAL'):
-    check('hosted_' + step.lower(), os.environ.get('IIM_' + step + '_OUTCOME') == 'success')
+if reuse:
+    original_steps = {s['name']: s.get('conclusion') for s in origin.get('job', {}).get('steps', [])}
+    for step, name in (('inputs', 'Reuse exact inputs and the already green evidence'),
+                       ('compile', 'Compile only the focused input probe'),
+                       ('visual', 'Exercise only the selected input continuation')):
+        check('hosted_original_' + step, original_steps.get(name) == 'success')
+    check('original_failure_was_the_evidence_collector',
+          original_steps.get('Consolidate current captures and unchanged earlier evidence') == 'failure')
+else:
+    for step in ('INPUTS', 'COMPILE', 'VISUAL'):
+        check('hosted_' + step.lower(), os.environ.get('IIM_' + step + '_OUTCOME') == 'success')
 
 passed = all(r['passed'] for r in checks) and not diagnostics
 manifest = {'format': 1, 'batch_status': 'passed' if passed else 'failed_or_incomplete', 'verification_commit': commit,
-    'actions_run': run, 'artifact_name': 'IIM-focus-evidence-' + commit, 'candidate': pin,
+    'actions_run': run, 'artifact_name': 'IIM-focus-evidence-' + collection_commit, 'candidate': pin,
+    'evidence_collection_commit': collection_commit, 'evidence_collection_run': collection_run,
+    'gameplay_reused_without_rerun': bool(reuse),
     'scope': focus.get('scope'), 'current_scenario_selection': 'guide-chest', 'validation_checks': checks,
     'current_original_captures': captures, 'collection_diagnostics': diagnostics,
     'reused_world': {'directory': prior_dir.name, 'actions_run': prior_run, 'candidate_sha256': prior.get('sha256'),
@@ -206,12 +234,15 @@ write(root / 'manifest.json', manifest)
 write(candidate_dir / 'FOCUS_VERIFICATION.json', manifest | {'current_original_captures': [
     {'path': r['path'], 'scenario': r.get('scenario'), 'sha256': r.get('sha256')} for r in captures]})
 (root / 'README.md').write_text(f"# IIM same-item Guide/chest acquisition\n\nStatus: {manifest['batch_status']}\n\nRun: {run}\n\n"
-    f"Verification commit: {commit}\n\nExact candidate: {pin.get('filename')}\n\nSHA-256: {pin.get('sha256')}\n\n"
+    f"Verification commit: {commit}\n\nEvidence collection run: {collection_run}\n\nEvidence collection commit: {collection_commit}\n\n"
+    f"Exact candidate: {pin.get('filename')}\n\nSHA-256: {pin.get('sha256')}\n\n"
     "Current original rendered captures, native OS input and independent server results are in `packaged/`. "
     "The existing synthetic disabled recipe outputs emerald block; existing synthetic chest guard tables still output diamond. "
     "The same-item alternative uses the actual loaded vanilla Trial Chambers intersection chest table. "
     "Seed selection is bounded fixture setup; only normal native opening and collection count as acquisition evidence. "
     "The complete previously passing batch is preserved under its original identities in `reused-world-5659f319461a/`. "
+    "If gameplay_reused_without_rerun is true, collection only rechecks the saved original artifacts: the original gameplay passed, "
+    "then its collector stopped on a missing parenthesis. The corrected collector does not start Minecraft or replay any input. "
     "No headless suite, fill, Protein or broad UI/performance matrix ran here. No headless screenshot exists. "
     "This is not live-pack, naturally generated structure, probability, Storage-fill or viewer-removal clearance.\n")
 print(json.dumps({'status': manifest['batch_status'], 'checks': checks, 'diagnostics': diagnostics}, indent=2))

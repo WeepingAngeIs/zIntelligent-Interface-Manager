@@ -96,5 +96,15 @@
     "matching_source": "Existing Minecraft 1.21.1 minecraft:chests/trial_chambers/intersection; require actual effective server table and Item Guide to confirm emerald blocks. No table override or invented recipe/output.",
     "gameplay": "Ordinary stone input must show only legitimate stone-button preview; target recipe remains absent. Then native right-click opens one fresh chest bound to the existing table and native shift-click collects its generated emerald blocks.",
     "limits": "Fixture selects a bounded deterministic loot seed before native opening; seed prediction is setup, not gameplay proof. No naturally generated Trial Chamber, probability, private pack rule, Storage transfer, or viewer-removal claim."
+  },
+  "guide_chest_reuse": {
+    "run": 47032515911,
+    "job": 144000636132,
+    "harness_commit": "c58037807c0c9fd80d3a3230702aa8506219fae2",
+    "artifact": "IIM-focus-evidence-c58037807c0c9fd80d3a3230702aa8506219fae2",
+    "artifact_id": 15684601100,
+    "artifact_sha256": "2aa9e966401da6938cad0823e5b46a7e1fa94aae425f4bbb94920dade0606769",
+    "artifact_bytes": 531504,
+    "reason": "All 23 native gameplay steps passed with five original captures; a missing closing parenthesis stopped the collector afterward. Recollect and validate those exact saved bytes without launching Minecraft or rerunning any passed test."
   }
 }
