@@ -237,6 +237,14 @@ The single named [IIM-focus-evidence-031472e2b88c583ae058bada678af331e98f88f9 ar
 
 This closes the specific same-item disabled-recipe versus usable chest-source gap in the approved disposable fixture. The bounded seed selection is setup, not proof of natural structure generation, general probabilities or effective private Unyielding rules. The fixture did not inject the acquired item. The original supported recipes remain craftable; only the disabled synthetic stone recipe was excluded. There is no new Storage-fill, CobbleDex, full-pack-performance or viewer-removal clearance. Do not repeat this completed path without a concrete new cause.
 
+## Pending ordinary insufficient-ingredient fill check
+
+The current branch is idle. Reused evidence covers successful native fill and cursor-held refusal/recovery on their recorded earlier candidates, plus headless missing-ingredient checks. The exact `65ec65c120cf` candidate has no recorded native missing-ingredient message check. The `fill-shortage` scope therefore adds only one ordinary hopper Fill attempt at 1000 x 750 / GUI scale 3, retaining the exact pinned JAR and approved dependency bytes. The existing controlled inventory has sixteen iron ingots but no chest or hopper. The actual loaded hopper recipe is checked for five iron and one chest and unlocked during fixture setup; this isolates the shortage behavior from the already separate locked-recipe rule.
+
+`SafeRecipeFill` documents a preflight refusal before native placement when an ordinary ingredient is missing. It returns the missing requirement list and does not mutate the crafting grid or inventory. Native Alt+R/search/select/Fill must expose that real server response in the compact footer; a physical Details-button click must show the complete message and missing chest in visible rows. Collapse must retain the same native table, with empty grid/result/cursor, sixteen unchanged iron, and no hopper. An independent server observation compares every original inventory slot's item, count and components. The probe does not call production fill directly or write inventory after preparation.
+
+Four original captures are expected: before Fill, shortage footer, complete Details and native unchanged inventory/grid. The complete previous 100-image batch is preserved once under its original identities. The successful-fill control, cursor retry, Storage, Protein, Guide source, headless, performance and broader UI suites are not repeated. This is a pending scoped check, not a new verified result or viewer-removal clearance.
+
 ## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.

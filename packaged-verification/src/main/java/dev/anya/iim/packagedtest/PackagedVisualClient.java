@@ -82,9 +82,10 @@ public final class PackagedVisualClient {
     private final boolean fillRecoveryOnly = selectedGroups.equals("fill-recovery");
     private final boolean worldVisibleOnly = selectedGroups.equals("world-visible");
     private final boolean guideChestOnly = selectedGroups.equals("guide-chest");
+    private final boolean fillShortageOnly = selectedGroups.equals("fill-shortage");
     private final boolean focusOnly = selectedGroups.equals("focus") || textOnly || searchInputOnly || worldVisibleOnly;
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = guideChestOnly ? 5 : worldVisibleOnly ? 13 : fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = fillShortageOnly ? 4 : guideChestOnly ? 5 : worldVisibleOnly ? 13 : fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
     private String snapshotNotice = "", snapshotText = "";
     private long snapshotRevision, snapshotStarted;
     private final long launched = System.nanoTime();
@@ -132,6 +133,10 @@ public final class PackagedVisualClient {
     private int guideStoneSlot = -1, guideLootCount;
     private String guideInventoryBefore = "";
     private final Map<String, Map<String, Object>> guideChestObservations = new LinkedHashMap<>();
+    private static final String SHORTAGE_MESSAGE = "Missing ordinary ingredients. Modified item components are preserved; place those items manually.";
+    private String shortageInventory = "", shortageFeedback = "";
+    private final List<Map<String, Object>> shortageClicks = new ArrayList<>();
+    private final Map<String, Map<String, Object>> shortageObservations = new LinkedHashMap<>();
 
     private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
     private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
@@ -141,7 +146,7 @@ public final class PackagedVisualClient {
     public PackagedVisualClient(IEventBus ignored) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
                 "The packaged client probe is restricted to its explicit free hosted fixture");
-        require(selectedGroups.equals("all") || guideOnly || guideChestOnly || focusOnly || fillRecoveryOnly, "Unknown packaged scenario selection: " + selectedGroups);
+        require(selectedGroups.equals("all") || guideOnly || guideChestOnly || fillShortageOnly || focusOnly || fillRecoveryOnly, "Unknown packaged scenario selection: " + selectedGroups);
         try { Files.createDirectories(output); } catch (Exception error) { throw new IllegalStateException(error); }
         PackagedFixtures.setStatusReceiver(value -> {
             serverStatus = value; serverSequence++;
@@ -153,9 +158,101 @@ public final class PackagedVisualClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
                 initializations.merge(event.getScreen(), 1, Integer::sum));
-        if (guideChestOnly) guideChestScenarios(); else if (worldVisibleOnly) worldVisibilityScenarios(); else if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
+        if (fillShortageOnly) fillShortageScenarios(); else if (guideChestOnly) guideChestScenarios(); else if (worldVisibleOnly) worldVisibilityScenarios(); else if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
         if (guideOnly) steps.removeIf(step -> !List.of("bootstrap", "item-guide", "server-summary").contains(step.group()));
         manifest();
+    }
+
+    private void fillShortageScenarios() {
+        step("bootstrap", "Prepare the existing compact shortage fixture", () -> { resize(1000, 750, 3); command("prepare"); },
+            () -> serverAt("prepared") && mc.screen == null && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+            "Exact unchanged JAR and approved pins; ordinary survival inventory contains sixteen iron ingots and no chest. Hopper unlocked during setup.", 120_000);
+        step("bootstrap", "Allow startup notifications to finish", () -> quietStarted = System.nanoTime(),
+            () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null, "Reuse completed fill, cursor, Guide and visibility matrices.");
+        step("fill-shortage", "Open the actual native crafting table", () -> command("craft"),
+            () -> mc.screen instanceof CraftingScreen && !expanded() && carriedEmpty() && nativeGridEmpty(), null,
+            "One supported native menu, empty grid/result/cursor; no direct production fill call.");
+        step("fill-shortage", "Keep the actual EMI overlay populated", () -> edit(emiSearchBounds(), ""),
+            () -> emiSearchText().isEmpty() && !emiSearchFocused(), null, "Previously approved exact overlays remain loaded and enabled.");
+        step("fill-shortage", "Open the ordinary IIM entry point", () -> { retainGuideContext(); shortageInventory = inventorySnapshot(); altR(); },
+            this::shortageCard, null, "Actual Alt+R opens the compact world-visible card over the same native menu.");
+        step("fill-shortage", "Search the supported hopper recipe", () -> searchIim("minecraft:hopper"),
+            () -> shortageCard() && match("minecraft:hopper") >= 0, null, "Native item-search input.");
+        step("fill-shortage", "Select the hopper result", () -> select("minecraft:hopper"),
+            () -> shortageCard() && selected("minecraft:hopper") && recipeIndex("minecraft:hopper") >= 0, null,
+            "Select a real active server recipe with some ingredients available and one ingredient absent.");
+        step("fill-shortage", "Read the unlocked active hopper recipe", () -> chooseRecipe("minecraft:hopper"),
+            () -> {
+                if (!shortageCard() || !currentRecipeIs("minecraft:hopper") || !currentRecipe().transferable() || recoveryFillBounds() == null) return false;
+                require(ClientCatalog.INSTANCE.feedback().isEmpty(), "The request must not reuse stale fill feedback");
+                recordShortage("before"); return true;
+            }, "shortage-01-before-fill", "The actual Fill button is available; sixteen iron are present, chest and hopper are absent.");
+        step("fill-shortage", "Attempt Fill once with the chest missing", () -> {
+            require(shortageClicks.isEmpty() && shortageCard() && currentRecipeIs("minecraft:hopper"), "Only one ordinary shortage attempt is authorized");
+            Rect box = recoveryFillBounds(); require(box != null, "Rendered server-validated Fill control missing");
+            shortageClicks.add(Map.of("rendered_hitbox", box, "menu_id", mc.player.containerMenu.containerId,
+                "recipe_id", "minecraft:hopper", "input", "physical native mouse click"));
+            click(box);
+        }, () -> {
+            if (!shortageCard() || !statusReadable()) return false;
+            String feedback = ClientCatalog.INSTANCE.feedback();
+            if (!feedback.startsWith(SHORTAGE_MESSAGE + " Missing: 1 × ") || !feedback.contains("Chest")) return false;
+            if (!shortageFooter().contains("Missing ordinary ingredients")) return false;
+            shortageFeedback = feedback; recordShortage("refused"); return true;
+        }, "shortage-02-shortage-feedback", "The real server shortage appears in the footer; no available iron moves and no result is created.");
+        step("fill-shortage", "Read the complete missing-ingredient notice", () -> clickHit("Read full status"),
+            () -> {
+                if (!shortageCard() || !detailsReadable(false)) return false;
+                require(ClientCatalog.INSTANCE.feedback().equals(shortageFeedback), "Shortage response changed before being read");
+                String visible = shortageDetails();
+                if (!visible.replaceAll("\\s+", "").contains(shortageFeedback.replaceAll("\\s+", ""))) return false;
+                recordShortage("details"); return true;
+            }, "shortage-03-complete-feedback", "The actual Details button exposes the entire server response, including the missing chest, within visible compact rows.");
+        step("fill-shortage", "Return from Details normally", () -> clickHit("Return to the same view"),
+            () -> shortageCard() && !bool(panel(), "details") && currentRecipeIs("minecraft:hopper"), null,
+            "Native Back control retains the recipe and original crafting context.");
+        step("fill-shortage", "Reveal the unchanged native grid and inventory", () -> visibilityClick("Collapse / return"),
+            () -> { if (expanded() || !shortageNativeState()) return false; recordShortage("native-return"); return true; },
+            "shortage-04-native-unchanged", "All original items remain in their slots; native grid/result/cursor are empty and no hopper exists.");
+        step("server-summary", "Verify every original slot and component on the server", () -> command("verify_shortage"),
+            () -> replyAfterCommand() && shortageNativeState(), null,
+            "Independent server snapshot checks every inventory slot, count and component in the same valid native menu.");
+        step("server-summary", "Finish only the single shortage attempt", () -> command("finish"),
+            () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+            "No successful-fill control, cursor retry, Storage, Protein, source, performance or broad visibility matrix repeats.");
+    }
+
+    private boolean shortageNativeState() {
+        guideContextIntact();
+        require(carriedEmpty() && nativeGridEmpty() && inventorySnapshot().equals(shortageInventory), "Shortage path changed the original native inventory/grid/result/cursor");
+        require(inventoryCount("minecraft:iron_ingot") == 16 && inventoryCount("minecraft:chest") == 0 && inventoryCount("minecraft:hopper") == 0,
+            "Shortage path consumed available iron or created output");
+        return true;
+    }
+    private boolean shortageCard() {
+        if (!expanded() || !separate() || mc.getWindow().getGuiScale() != 3) return false;
+        require(bounds().equals(new Rect(41, 10, 252, 230)), "Unchanged compact world-visible card geometry differs");
+        return shortageNativeState();
+    }
+    private static String renderedLines(List<?> lines, int start, int count) {
+        StringBuilder text = new StringBuilder();
+        for (int i = start; i < Math.min(lines.size(), start + count); i++) {
+            ((net.minecraft.util.FormattedCharSequence) lines.get(i)).accept((index, style, cp) -> { text.appendCodePoint(cp); return true; });
+            text.append('\n');
+        }
+        return text.toString();
+    }
+    private String shortageFooter() { return renderedLines((List<?>) read(panel(), "statusVisible"), 0, 2); }
+    private String shortageDetails() { return renderedLines((List<?>) read(panel(), "detailLines"), (Integer) read(panel(), "detailsScroll"), (Integer) read(panel(), "detailVisibleRows")); }
+    private void recordShortage(String stage) {
+        Map<String, Object> row = new LinkedHashMap<>(uiEvidence());
+        row.put("feedback", ClientCatalog.INSTANCE.feedback()); row.put("inventory", inventorySnapshot());
+        row.put("iron_ingots", inventoryCount("minecraft:iron_ingot")); row.put("chests", inventoryCount("minecraft:chest")); row.put("hoppers", inventoryCount("minecraft:hopper"));
+        row.put("same_native_context", mc.screen == retainedGuide.screen() && mc.player.containerMenu == retainedGuide.menu());
+        row.put("grid_output_cursor_empty", nativeGridEmpty() && carriedEmpty()); row.put("inventory_unchanged", inventorySnapshot().equals(shortageInventory));
+        row.put("panel_bounds", bounds()); row.put("details_visible", bool(panel(), "details")); row.put("visible_footer", shortageFooter());
+        if (bool(panel(), "details")) { row.put("visible_details", shortageDetails()); row.put("complete_details", read(panel(), "detailsFullText")); }
+        shortageObservations.putIfAbsent(stage, row);
     }
 
     private void guideChestScenarios() {
@@ -1458,7 +1555,8 @@ public final class PackagedVisualClient {
     private void complete() {
         long successfulCaptures = captures.stream().filter(entry -> !Boolean.TRUE.equals(entry.get("failure_evidence"))).count();
         boolean serverPassed = serverStatus != null && serverStatus.finished() && !serverStatus.failed()
-                && (guideChestOnly ? serverStatus.sources() && serverAt("guide_collected_verified") && !serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
+                && (fillShortageOnly ? serverAt("shortage_verified") && !serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew() && !serverStatus.sources()
+                : guideChestOnly ? serverStatus.sources() && serverAt("guide_collected_verified") && !serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
                 : fillRecoveryOnly ? serverStatus.storage() && serverStatus.fill() && serverAt("cursor_refusal_verified") && !serverStatus.brew() && !serverStatus.sources()
                 : focusOnly ? serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
                 : serverStatus.sources() && (guideOnly || serverStatus.storage() && serverStatus.fill() && serverStatus.brew()));
@@ -1533,6 +1631,7 @@ public final class PackagedVisualClient {
             case "verify_storage" -> "storage_verified";
             case "verify_fill" -> "fill_verified";
             case "verify_cursor_refusal" -> "cursor_refusal_verified";
+            case "verify_shortage" -> "shortage_verified";
             case "verify_brew" -> "brew_verified";
             case "verify_guide_stone" -> "guide_stone_verified";
             case "guide_chest_ready" -> "guide_chest_ready";
@@ -1839,6 +1938,12 @@ public final class PackagedVisualClient {
                 "disabled_recipe", GuideChestFixture.DISABLED.toString(), "target_item", GuideChestFixture.TARGET.toString(),
                 "alternate_source", GuideChestFixture.ALTERNATE.toString(), "world_visibility_matrix_reused", true,
                 "source_scope", "Existing synthetic false recipe plus actual vanilla intersection chest table; not live pack rules"));
+        }
+        if (fillShortageOnly) {
+            data.put("fill_shortage", Map.of("observations", shortageObservations, "fill_clicks", shortageClicks,
+                "complete_feedback", shortageFeedback, "fixture_inventory_writes_after_prepare", false,
+                "production_fill_method_called_directly_by_probe", false, "world_visibility_matrix_reused", true));
+            data.put("recipe_fill_attempts", shortageClicks.size()); data.put("positive_fill_executed", false); data.put("protein_executed", false);
         }
         if (fillRecoveryOnly) {
             data.put("focus_phase", focusBaseline ? "baseline" : "candidate");

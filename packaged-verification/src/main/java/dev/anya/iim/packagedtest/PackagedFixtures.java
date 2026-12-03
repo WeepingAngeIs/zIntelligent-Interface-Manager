@@ -82,7 +82,7 @@ public final class PackagedFixtures {
     public PackagedFixtures(IEventBus modBus) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
             "Packaged verification is restricted to the explicitly authorized hosted run");
-        require(groups.equals("all") || groups.equals("guide-only") || guideChestOnly() || focusOnly() || fillRecoveryOnly(), "Unknown packaged verification scope: " + groups);
+        require(groups.equals("all") || groups.equals("guide-only") || guideChestOnly() || fillShortageOnly() || focusOnly() || fillRecoveryOnly(), "Unknown packaged verification scope: " + groups);
         verifyRuntimeJar();
         modBus.addListener(this::packs);
         modBus.addListener(this::network);
@@ -125,6 +125,7 @@ public final class PackagedFixtures {
             .then(command("craft", this::craft)).then(command("brewing", this::brewing))
             .then(command("verify_storage", this::verifyStorage)).then(command("verify_fill", this::verifyFill))
             .then(command("verify_cursor_refusal", this::verifyCursorRefusal))
+            .then(command("verify_shortage", this::verifyShortage))
             .then(command("verify_guide_stone", player -> { current(player); guideChest.verifyStone(player); send(player, "guide_stone_verified", "Ordinary one-stone input shows only the legitimate stone button, never the disabled emerald block; original item/components conserved"); }))
             .then(command("guide_chest_ready", player -> { current(player); guideChest.readyChest(player); send(player, "guide_chest_ready", "Restored inventory; same player positioned in reach of the unopened chest for native right-click"); }))
             .then(command("verify_guide_chest_open", player -> { current(player); guideChest.verifyOpened(player); send(player, "guide_chest_open_verified", "Actual native chest open generated the effective table's target loot"); }))
@@ -135,6 +136,9 @@ public final class PackagedFixtures {
         return Commands.literal(name).executes(context -> {
             ServerPlayer player = context.getSource().getPlayerOrException();
             try {
+                require(fillShortageOnly() || !name.equals("verify_shortage"), "Shortage observation requires its explicit fixture scope");
+                require(!fillShortageOnly() || List.of("prepare", "craft", "verify_shortage", "finish").contains(name),
+                    "Shortage scope permits one native insufficient-ingredient attempt only: " + name);
                 require(guideChestOnly() || !List.of("verify_guide_stone", "guide_chest_ready", "verify_guide_chest_open", "verify_guide_collected").contains(name),
                     "Source-acquisition observations require the guide-chest fixture: " + name);
                 require(!guideChestOnly() || List.of("prepare", "craft", "verify_guide_stone", "guide_chest_ready", "verify_guide_chest_open", "verify_guide_collected", "finish").contains(name),
@@ -190,6 +194,17 @@ public final class PackagedFixtures {
         }
         selectEmptyHand(player);
         player.awardRecipes(List.of(player.server.getRecipeManager().byKey(ResourceLocation.parse("minecraft:oak_planks")).orElseThrow()));
+        if (fillShortageOnly()) {
+            require(!player.hasPermissions(1), "Shortage fixture must use the ordinary non-operator identity");
+            var hopper = player.server.getRecipeManager().byKey(ResourceLocation.parse("minecraft:hopper")).orElseThrow();
+            var required = hopper.value().getIngredients().stream().filter(i -> !i.isEmpty()).toList();
+            require(required.size() == 6 && required.stream().filter(i -> i.test(Items.IRON_INGOT.getDefaultInstance())).count() == 5
+                && required.stream().filter(i -> i.test(Items.CHEST.getDefaultInstance())).count() == 1,
+                "The effective supported hopper recipe must require five iron ingots and a chest");
+            require(count(inventory(player), Items.IRON_INGOT) == 16 && count(inventory(player), Items.CHEST) == 0
+                && count(inventory(player), Items.HOPPER) == 0, "Existing controlled inventory does not establish the one missing-chest case");
+            player.awardRecipes(List.of(hopper)); // Setup only; avoid testing the separate locked-recipe guard.
+        }
         player.inventoryMenu.broadcastChanges();
         if (guideChestOnly()) { guideChest = new GuideChestFixture(output); guideChest.prepare(player); }
         send(player, "prepared", limitedInputFixture()
@@ -216,7 +231,14 @@ public final class PackagedFixtures {
         openBlock(player, TABLE);
         require(player.containerMenu.getClass() == CraftingMenu.class, "Actual vanilla crafting block did not open CraftingMenu");
         session.fillMenuId = player.containerMenu.containerId;
-        send(player, "craft_open", "Real native crafting menu ready; IIM must move an existing log without taking output");
+        if (fillShortageOnly()) {
+            session.shortageSlots = new ArrayList<>();
+            for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++)
+                session.shortageSlots.add(player.getInventory().getItem(slot).copy());
+            writeShortage(player, false);
+        }
+        send(player, "craft_open", fillShortageOnly() ? "Real native crafting menu ready; hopper has available iron but lacks its chest"
+            : "Real native crafting menu ready; IIM must move an existing log without taking output");
     }
     private void brewing(ServerPlayer player) {
         current(player); player.closeContainer();
@@ -253,6 +275,46 @@ public final class PackagedFixtures {
         session.storage = true;
         send(player, "storage_verified", "Actual Storage cube and player inventory item/component totals conserved");
         System.out.println("IIM_PACKAGED_STORAGE_SERVER_PASS: actual StoreMenu;216-slot cube; inventory/component totals conserved");
+    }
+    private void verifyShortage(ServerPlayer player) {
+        current(player);
+        require(fillShortageOnly() && session.shortageSlots != null && player.containerMenu.getClass() == CraftingMenu.class
+            && player.containerMenu.containerId == session.fillMenuId && player.containerMenu.stillValid(player),
+            "Shortage refusal must retain its original valid native crafting menu");
+        require(player.containerMenu.getCarried().isEmpty(), "Shortage refusal changed the empty cursor");
+        for (int slot = 0; slot <= 9; slot++) require(player.containerMenu.getSlot(slot).getItem().isEmpty(),
+            "Shortage refusal changed native grid or output slot " + slot);
+        require(player.getInventory().getContainerSize() == session.shortageSlots.size(), "Inventory slot count changed");
+        for (int slot = 0; slot < session.shortageSlots.size(); slot++) {
+            ItemStack before = session.shortageSlots.get(slot), after = player.getInventory().getItem(slot);
+            require(before.getCount() == after.getCount() && ItemStack.isSameItemSameComponents(before, after),
+                "Shortage refusal changed item, component or count in original inventory slot " + slot);
+        }
+        require(sameTotals(session.fillBaseline, inventory(player)) && count(inventory(player), Items.IRON_INGOT) == 16
+            && count(inventory(player), Items.CHEST) == 0 && count(inventory(player), Items.HOPPER) == 0,
+            "Shortage refusal consumed an available ingredient or created output");
+        session.shortage = true; writeShortage(player, true);
+        send(player, "shortage_verified", "Original native menu and every inventory slot/component unchanged; 16 iron remain, chest absent, grid/result/cursor empty");
+        System.out.println("IIM_PACKAGED_SHORTAGE_PASS: one ordinary hopper fill lacks its chest; no partial placement, loss, component change or invalid result");
+    }
+    private void writeShortage(ServerPlayer player, boolean passed) {
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("passed", passed); report.put("required_scope", groups);
+        report.put("production_commit", System.getProperty("iim.test.productionCommit"));
+        report.put("harness_commit", System.getProperty("iim.test.commit"));
+        report.put("actions_run", System.getProperty("iim.test.run")); report.put("candidate_sha256", verifiedIimSha256);
+        report.put("recipe", "minecraft:hopper"); report.put("required_iron_ingots", 5);
+        report.put("available_iron_ingots", count(inventory(player), Items.IRON_INGOT));
+        report.put("chests", count(inventory(player), Items.CHEST)); report.put("hoppers", count(inventory(player), Items.HOPPER));
+        report.put("recipe_unlocked", player.getRecipeBook().contains(player.server.getRecipeManager().byKey(ResourceLocation.parse("minecraft:hopper")).orElseThrow()));
+        report.put("ordinary_non_operator", !player.hasPermissions(1));
+        report.put("original_menu_id", session.fillMenuId); report.put("menu_id", player.containerMenu.containerId);
+        report.put("inventory_slots_checked", session.shortageSlots.size());
+        report.put("baseline_slots", session.shortageSlots.stream().map(s -> Map.of("item", BuiltInRegistries.ITEM.getKey(s.getItem()).toString(),
+            "count", s.getCount(), "components", s.getComponentsPatch().toString())).toList());
+        report.put("all_slots_items_counts_components_unchanged", passed); report.put("grid_output_cursor_empty", passed);
+        report.put("fixture_inventory_writes_after_prepare", false); report.put("production_fill_method_called_directly_by_probe", false);
+        write("shortage-server.json", report);
     }
     private void verifyCursorRefusal(ServerPlayer player) {
         current(player);
@@ -379,7 +441,8 @@ public final class PackagedFixtures {
     }
     private void finish(ServerPlayer player) {
         current(player);
-        boolean requiredPassed = guideChestOnly() ? session.sources && guideChest != null && guideChest.passed()
+        boolean requiredPassed = fillShortageOnly() ? session.shortage
+            : guideChestOnly() ? session.sources && guideChest != null && guideChest.passed()
             : fillRecoveryOnly() ? session.storage && session.cursorRefusal && session.fill
             : focusOnly() ? session.storage : session.sources && (guideOnly() || session.storage && session.fill && session.brew);
         if (!requiredPassed) {
@@ -391,6 +454,7 @@ public final class PackagedFixtures {
             : "Required packaged server checks passed for scope " + groups + "; screenshots remain separate actual client evidence");
         if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: scope=" + groups + " storage=" + session.storage + " fill=" + session.fill
             + " brew=" + session.brew + " sources=" + session.sources + " failures=" + session.failures);
+        else if (fillShortageOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-shortage; ordinary missing-chest refusal with all slots/components unchanged and empty grid/result; no positive fill, Protein or source checks");
         else if (guideChestOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-chest; existing disabled stone recipe excluded; same-item alternative chest source shown; native craft offers only legitimate stone-button preview; fresh chest opened and actual loot collected with item/components conserved; no fill or Protein");
         else if (fillRecoveryOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-recovery; actual Storage reopen plus cursor refusal then same-menu native fill; inventory/components conserved; output untaken; no Protein or source checks");
         else if (focusOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=" + groups + "; actual Storage inventory conserved; fill=false brew=false sources=false; earlier green checks reused separately");
@@ -401,10 +465,12 @@ public final class PackagedFixtures {
 
     private boolean guideOnly() { return groups.equals("guide-only"); }
     private boolean guideChestOnly() { return groups.equals("guide-chest"); }
+    private boolean fillShortageOnly() { return groups.equals("fill-shortage"); }
     private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only") || groups.equals("search-input") || groups.equals("world-visible"); }
     private boolean fillRecoveryOnly() { return groups.equals("fill-recovery"); }
-    private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly() || guideChestOnly(); }
-    private List<String> requiredChecks() { return guideChestOnly() ? List.of("sources", "disabled_native_craft", "alternate_chest_acquisition")
+    private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly() || guideChestOnly() || fillShortageOnly(); }
+    private List<String> requiredChecks() { return fillShortageOnly() ? List.of("fill_shortage")
+        : guideChestOnly() ? List.of("sources", "disabled_native_craft", "alternate_chest_acquisition")
         : fillRecoveryOnly() ? List.of("storage", "cursor_refusal", "fill")
         : focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
 
@@ -457,17 +523,19 @@ public final class PackagedFixtures {
         report.put("tested_flags", Map.of("storage", session.storage, "fill", session.fill, "brew", session.brew, "sources", session.sources,
             "cursor_refusal", session.cursorRefusal));
         report.put("check_outcomes", Map.of(
-            "storage", guideOnly() || guideChestOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
-            "fill", guideOnly() || focusOnly() || guideChestOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
+            "storage", guideOnly() || guideChestOnly() || fillShortageOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
+            "fill", guideOnly() || focusOnly() || guideChestOnly() || fillShortageOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
             "brew", guideOnly() || limitedInputFixture() ? "not_executed" : session.brew ? "passed" : "not_passed",
             "sources", limitedInputFixture() && !guideChestOnly() ? "not_executed" : session.sources ? "passed" : "not_passed",
-            "cursor_refusal", !fillRecoveryOnly() ? "not_executed" : session.cursorRefusal ? "passed" : "not_passed"));
+            "cursor_refusal", !fillRecoveryOnly() ? "not_executed" : session.cursorRefusal ? "passed" : "not_passed",
+            "fill_shortage", !fillShortageOnly() ? "not_executed" : session.shortage ? "passed" : "not_passed"));
         if (fillRecoveryOnly()) report.put("fill_recovery", Map.of("original_menu_id", session.fillMenuId,
             "current_menu_id", player.containerMenu.containerId, "cursor_refusal_verified", session.cursorRefusal,
             "same_menu_retry_verified", session.fill && session.cursorRefusal && player.containerMenu.containerId == session.fillMenuId,
             "storage_ui_executed", session.storageOpened, "storage_fill_executed", false,
             "fixture_command_inventory_writes_after_prepare", false));
-        report.put("reference_scope", guideChestOnly() ? "Unchanged synthetic enabled/disabled resources and a loaded vanilla same-item chest source; not live-pack rules or a naturally generated structure"
+        report.put("reference_scope", fillShortageOnly() ? "One ordinary missing-chest hopper fill; prior positive fill and cursor cases reused"
+            : guideChestOnly() ? "Unchanged synthetic enabled/disabled resources and a loaded vanilla same-item chest source; not live-pack rules or a naturally generated structure"
             : "Original November 11 Pasture rule in a fresh hosted world; not a claim about live-pack installation");
         if (guideChestOnly()) report.put("guide_chest_acquisition_passed", guideChest != null && guideChest.passed());
         report.put("actual_storage_block", "anyastorage:uwu_cube"); report.put("actual_storage_class", "dev.anya.storage.StoreMenu");
@@ -547,11 +615,11 @@ public final class PackagedFixtures {
         final int startedTick;
         final List<String> checks = new ArrayList<>();
         final List<String> failures = new ArrayList<>();
-        List<ItemStack> storageBaseline, fillBaseline, brewBaseline;
+        List<ItemStack> storageBaseline, fillBaseline, brewBaseline, shortageSlots;
         int brewStartedTick = -1;
         int fillMenuId = -1;
         boolean storageOpened, brewOpened, storage, fill, brew, sources, finished, failed;
-        boolean cursorRefusal;
+        boolean cursorRefusal, shortage;
         boolean sourceCheckAttempted, brewWatchFailed, watchExpired;
         String failure = "";
         Session(ServerPlayer player) { this.player = player.getUUID(); startedTick = player.server.getTickCount(); }

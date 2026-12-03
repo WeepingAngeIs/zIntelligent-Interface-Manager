@@ -1,7 +1,7 @@
 {
   "phase": "candidate",
   "candidate_source": "pinned",
-  "groups": "guide-chest",
+  "groups": "fill-shortage",
   "baseline_commit": "ad52b5bf45717fd62bcd06cd3353a6d0945defd3",
   "green_run": 46813246044,
   "green_jar_artifact": "IIM-tested-packaged-46813246044",
@@ -53,7 +53,7 @@
     "production_commit": "10b12be90d0bf7525a3990948fb8b8b7e136bb0a",
     "sha256": "b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a"
   },
-  "scope": "One compact same-item acquisition path: existing synthetic disabled stone-to-emerald-block recipe excluded, actual loaded vanilla intersection chest source visible, normal stone-button preview preserved, fresh chest opened and generated target stacks collected through native input. Exact 65ec65c120cf JAR unchanged; prior world/UI/fill/Protein/performance suites reused.",
+  "scope": "One ordinary native hopper fill with sixteen iron ingots but no chest: visible shortage footer and full Details, unchanged original inventory slots/components, empty native grid/result/cursor. Exact 65ec65c120cf JAR unchanged; prior positive-fill, cursor, Guide, UI and performance evidence reused.",
   "confirmed_fix": {
     "reproduced_run": 46933639354,
     "reproduced_harness_commit": "5bf173016c9b5db0ab1c8722511c02919f066257",
@@ -111,5 +111,19 @@
     "artifact_sha256": "2aa9e966401da6938cad0823e5b46a7e1fa94aae425f4bbb94920dade0606769",
     "artifact_bytes": 531504,
     "reason": "All 23 native gameplay steps passed with five original captures; a missing closing parenthesis stopped the collector afterward. Recollect and validate those exact saved bytes without launching Minecraft or rerunning any passed test."
+  },
+  "reused_shortage_baseline": {
+    "run": 47033686513,
+    "artifact": "IIM-focus-evidence-031472e2b88c583ae058bada678af331e98f88f9",
+    "jar_artifact": "IIM-focus-tested-47033686513",
+    "production_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
+    "sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15"
+  },
+  "fill_shortage_audit": {
+    "gap": "Prior evidence includes successful fill and cursor refusal on earlier byte-compared candidates plus headless shortage checks; no native shortage feedback on exact 65ec65c120cf has been recorded. Branch idle with no queued/in-progress run.",
+    "documented_rule": "SafeRecipeFill preflight refuses a missing ordinary ingredient before native placement. Feedback identifies missing requirements; available items and all components remain untouched.",
+    "fixture": "Existing approved inventory: sixteen iron ingots, no chest or hopper. Unlock the active hopper recipe during setup so the shortage guard is exercised. No inventory edits after prepare.",
+    "native_path": "One physical Fill click, visible footer, actual Details button, native Collapse, same-menu server snapshot comparison; no successful retry/control or broader suite.",
+    "status": "pending hosted verification"
   }
 }
