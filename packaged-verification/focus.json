@@ -34,18 +34,18 @@
     "jar_artifact": "IIM-focus-tested-46838814107"
   },
   "last_completed": {
-    "scope": "guide-chest",
-    "run": 47032515911,
-    "harness_commit": "c58037807c0c9fd80d3a3230702aa8506219fae2",
-    "evidence_collection_run": 47033686513,
-    "evidence_collection_commit": "031472e2b88c583ae058bada678af331e98f88f9",
+    "scope": "fill-shortage",
+    "run": 47047886174,
+    "harness_commit": "85a5f7556e8d4e0340b78581db59113f7deb0690",
     "production_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
-    "artifact": "IIM-focus-evidence-031472e2b88c583ae058bada678af331e98f88f9",
-    "artifact_run": 47033686513,
-    "jar_artifact": "IIM-focus-tested-47033686513",
+    "artifact": "IIM-focus-evidence-85a5f7556e8d4e0340b78581db59113f7deb0690",
+    "artifact_id": 15691326807,
+    "artifact_run": 47047886174,
+    "jar_artifact": "IIM-focus-tested-47047886174",
+    "jar_artifact_id": 15692115483,
     "candidate_sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15",
-    "result": "passed; 23 native steps, 32 evidence checks, all five original captures visually reviewed and preserved byte for byte; disabled synthetic stone recipe absent, active nine-emerald recipe retained, same-item intersection chest shown, native opening and collection obtained two emerald blocks with complete item/component conservation; collector repaired without replaying gameplay; do not repeat without a concrete new cause",
-    "limits": "Compact seeded disposable fixture only; no naturally generated structure or private live-pack rules, Storage fill, new Protein check, headless suite or viewer-removal clearance."
+    "result": "passed; 14 native steps, 26 evidence checks, four original captures visually reviewed; one physical hopper Fill click with sixteen iron and no chest. Footer reports shortage and native Details visibly names Missing: 1 x Chest. All 41 inventory slots retained item/count/components, same menu and empty grid/result/cursor. Prior 100 originals retained with original provenance; do not repeat without a concrete new cause.",
+    "limits": "One compact ordinary vanilla-crafting shortage in the approved exact dependency fixture. Plain stacks with their actual components compared; no new specially modified-component, positive-fill, Storage transfer, Protein, Guide, headless, performance or viewer-removal claim."
   },
   "reused_search": {
     "run": 46848337901,
@@ -100,7 +100,7 @@
     "matching_source": "Existing Minecraft 1.21.1 minecraft:chests/trial_chambers/intersection; require actual effective server table and Item Guide to confirm emerald blocks. No table override or invented recipe/output.",
     "gameplay": "Ordinary stone input must show only legitimate stone-button preview; target recipe remains absent. Then native right-click opens one fresh chest bound to the existing table and native shift-click collects its generated emerald blocks.",
     "limits": "Fixture selects a bounded deterministic loot seed before native opening; seed prediction is setup, not gameplay proof. No naturally generated Trial Chamber, probability, private pack rule, Storage transfer, or viewer-removal claim.",
-    "status": "completed; exact candidate and ordinary same-item acquisition verified in last_completed"
+    "status": "completed; exact candidate and ordinary same-item acquisition preserved in completed_guide_chest"
   },
   "guide_chest_reuse": {
     "run": 47032515911,
@@ -124,6 +124,20 @@
     "documented_rule": "SafeRecipeFill preflight refuses a missing ordinary ingredient before native placement. Feedback identifies missing requirements; available items and all components remain untouched.",
     "fixture": "Existing approved inventory: sixteen iron ingots, no chest or hopper. Unlock the active hopper recipe during setup so the shortage guard is exercised. No inventory edits after prepare.",
     "native_path": "One physical Fill click, visible footer, actual Details button, native Collapse, same-menu server snapshot comparison; no successful retry/control or broader suite.",
-    "status": "pending hosted verification"
+    "status": "completed; exact candidate verified in run 47047886174, recorded in last_completed; no rerun required"
+  },
+  "completed_guide_chest": {
+    "scope": "guide-chest",
+    "run": 47032515911,
+    "harness_commit": "c58037807c0c9fd80d3a3230702aa8506219fae2",
+    "evidence_collection_run": 47033686513,
+    "evidence_collection_commit": "031472e2b88c583ae058bada678af331e98f88f9",
+    "production_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
+    "artifact": "IIM-focus-evidence-031472e2b88c583ae058bada678af331e98f88f9",
+    "artifact_run": 47033686513,
+    "jar_artifact": "IIM-focus-tested-47033686513",
+    "candidate_sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15",
+    "result": "passed; 23 native steps, 32 evidence checks, all five original captures visually reviewed and preserved byte for byte; disabled synthetic stone recipe absent, active nine-emerald recipe retained, same-item intersection chest shown, native opening and collection obtained two emerald blocks with complete item/component conservation; collector repaired without replaying gameplay; do not repeat without a concrete new cause",
+    "limits": "Compact seeded disposable fixture only; no naturally generated structure or private live-pack rules, Storage fill, new Protein check, headless suite or viewer-removal clearance."
   }
 }

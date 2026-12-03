@@ -237,13 +237,30 @@ The single named [IIM-focus-evidence-031472e2b88c583ae058bada678af331e98f88f9 ar
 
 This closes the specific same-item disabled-recipe versus usable chest-source gap in the approved disposable fixture. The bounded seed selection is setup, not proof of natural structure generation, general probabilities or effective private Unyielding rules. The fixture did not inject the acquired item. The original supported recipes remain craftable; only the disabled synthetic stone recipe was excluded. There is no new Storage-fill, CobbleDex, full-pack-performance or viewer-removal clearance. Do not repeat this completed path without a concrete new cause.
 
-## Pending ordinary insufficient-ingredient fill check
+## Completed ordinary insufficient-ingredient fill check
 
-The current branch is idle. Reused evidence covers successful native fill and cursor-held refusal/recovery on their recorded earlier candidates, plus headless missing-ingredient checks. The exact `65ec65c120cf` candidate has no recorded native missing-ingredient message check. The `fill-shortage` scope therefore adds only one ordinary hopper Fill attempt at 1000 x 750 / GUI scale 3, retaining the exact pinned JAR and approved dependency bytes. The existing controlled inventory has sixteen iron ingots but no chest or hopper. The actual loaded hopper recipe is checked for five iron and one chest and unlocked during fixture setup; this isolates the shortage behavior from the already separate locked-recipe rule.
+[Hosted run 47047886174](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/47047886174), harness commit `85a5f7556e8d4e0340b78581db59113f7deb0690`, passed **14 native steps and 26 evidence checks**. This closes the uncovered native-shortage path on unchanged production commit `65ec65c120cff37ab159a57cb1269d93cd5403a9`: `intelligent-interface-manager-1.21.1-0.1.0-test.65ec65c120cf.jar`, 170,712 bytes, SHA-256 `ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15`. The downloaded JAR's size and full hash were independently checked. There was no product change or rebuild.
 
-`SafeRecipeFill` documents a preflight refusal before native placement when an ordinary ingredient is missing. It returns the missing requirement list and does not mutate the crafting grid or inventory. Native Alt+R/search/select/Fill must expose that real server response in the compact footer; a physical Details-button click must show the complete message and missing chest in visible rows. Collapse must retain the same native table, with empty grid/result/cursor, sixteen unchanged iron, and no hopper. An independent server observation compares every original inventory slot's item, count and components. The probe does not call production fill directly or write inventory after preparation.
+The branch was idle before this check. Earlier positive-fill, cursor-refusal/recovery and headless-shortage evidence was reviewed and retained with its original candidate/run. The approved fixture used Minecraft 1.21.1, NeoForge 21.1.249 and Java 21, with the pinned Anya Storage Plus 0.3.0-beta.9-camera, EMI 1.1.24+1.21.1+neoforge, JEI 19.56.0.441 and Cobblemon 1.8.4+1.21.1 bytes. Exact dependency hashes and runtime identities are in the evidence.
 
-Four original captures are expected: before Fill, shortage footer, complete Details and native unchanged inventory/grid. The complete previous 100-image batch is preserved once under its original identities. The successful-fill control, cursor retry, Storage, Protein, Guide source, headless, performance and broader UI suites are not repeated. This is a pending scoped check, not a new verified result or viewer-removal clearance.
+One ordinary non-operator player opened the native crafting menu, used Alt+R/search/select, and physically clicked the rendered Fill button **once**. The actual unlocked hopper recipe required five iron ingots and one chest; the existing inventory had sixteen iron and no chest or hopper. At 1000 x 750 / GUI scale 3, the compact footer visibly reported the shortage. Native Details exposed the complete server response, including **Missing: 1 x Chest**, without leaving the compact card. The original captures show the world around the IIM card.
+
+This matches `SafeRecipeFill`'s documented preflight refusal before native placement. Native Back/Collapse retained the same menu ID. An independent server observation compared all **41 inventory slots**, including every item's count and actual components: unchanged, with empty grid/result/cursor and no hopper. The fixture made no inventory writes after preparation and did not call production fill directly. These were plain inventory stacks; this check does not claim a new specially modified-component scenario.
+
+All four original captures were visually reviewed and their hashes matched the manifest:
+
+| Original capture in `packaged/` | Verified scene |
+| --- | --- |
+| `shortage-01-before-fill.png` | Active hopper recipe and rendered Fill control |
+| `shortage-02-shortage-feedback.png` | Real shortage feedback after the single click |
+| `shortage-03-complete-feedback.png` | Native Details visibly names the missing chest |
+| `shortage-04-native-unchanged.png` | Original inventory, empty native grid/result, overlays present |
+
+The consolidated [IIM-focus-evidence-85a5f7556e8d4e0340b78581db59113f7deb0690 artifact](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/47047886174/artifacts/15691326807) contains **104 original PNGs**: these four plus 100 reused captures with their original provenance and classifications. It includes native input logs, server/client observations, runtime identity and the 26-check manifest. ZIP SHA-256: `775c8c6cae6be66d193586733d35da3a2cf2321fcbaa5ee923f5261b5a464749`.
+
+[IIM-focus-tested-47047886174](https://github.com/WeepingAngeIs/zIntelligent-Interface-Manager/actions/runs/47047886174/artifacts/15692115483) contains the exact unchanged JAR and verification manifest. ZIP SHA-256: `173bdf7aa729968863e7eb380c974d7bb4cec7b8bfa2103297e95a3b3f73dc6e`.
+
+No positive-fill retry, Storage transfer, Protein, Guide/source, performance or broader UI suite was repeated. No headless checks ran here, so there is no new headless screenshot. This result is for ordinary vanilla crafting in the approved disposable fixture; it supplies no additional Storage parity or viewer-removal clearance. Do not repeat this completed case without a concrete new cause.
 
 ## Limits retained in the report
 
