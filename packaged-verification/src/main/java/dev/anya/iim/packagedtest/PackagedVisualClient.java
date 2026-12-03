@@ -83,9 +83,10 @@ public final class PackagedVisualClient {
     private final boolean worldVisibleOnly = selectedGroups.equals("world-visible");
     private final boolean guideChestOnly = selectedGroups.equals("guide-chest");
     private final boolean fillShortageOnly = selectedGroups.equals("fill-shortage");
+    private final boolean fillPartialOnly = selectedGroups.equals("fill-partial");
     private final boolean focusOnly = selectedGroups.equals("focus") || textOnly || searchInputOnly || worldVisibleOnly;
     private final boolean focusBaseline = System.getProperty("iim.focus.phase", "candidate").equals("baseline");
-    private final int expectedCaptures = fillShortageOnly ? 4 : guideChestOnly ? 5 : worldVisibleOnly ? 13 : fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
+    private final int expectedCaptures = fillPartialOnly ? 5 : fillShortageOnly ? 4 : guideChestOnly ? 5 : worldVisibleOnly ? 13 : fillRecoveryOnly ? 7 : searchInputOnly ? 4 : textOnly ? 3 : focusOnly ? (focusBaseline ? 5 : 9) : guideOnly ? 3 : 13;
     private String snapshotNotice = "", snapshotText = "";
     private long snapshotRevision, snapshotStarted;
     private final long launched = System.nanoTime();
@@ -137,6 +138,11 @@ public final class PackagedVisualClient {
     private String shortageInventory = "", shortageFeedback = "";
     private final List<Map<String, Object>> shortageClicks = new ArrayList<>();
     private final Map<String, Map<String, Object>> shortageObservations = new LinkedHashMap<>();
+    private static final String PARTIAL_REFUSAL = "Empty the crafting grid before filling. No items were moved.";
+    private String partialInventory = "", partialGrid = "", partialFeedback = "";
+    private int partialIronSlot = -1;
+    private final List<Map<String, Object>> partialClicks = new ArrayList<>();
+    private final Map<String, Map<String, Object>> partialObservations = new LinkedHashMap<>();
 
     private record Step(String group, String name, Runnable begin, BooleanSupplier ready, String capture, String note, long timeoutMillis) {}
     private record StorageContext(Screen screen, int menuId, int storageSession, String query, int firstSlot,
@@ -146,7 +152,7 @@ public final class PackagedVisualClient {
     public PackagedVisualClient(IEventBus ignored) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
                 "The packaged client probe is restricted to its explicit free hosted fixture");
-        require(selectedGroups.equals("all") || guideOnly || guideChestOnly || fillShortageOnly || focusOnly || fillRecoveryOnly, "Unknown packaged scenario selection: " + selectedGroups);
+        require(selectedGroups.equals("all") || guideOnly || guideChestOnly || fillShortageOnly || fillPartialOnly || focusOnly || fillRecoveryOnly, "Unknown packaged scenario selection: " + selectedGroups);
         try { Files.createDirectories(output); } catch (Exception error) { throw new IllegalStateException(error); }
         PackagedFixtures.setStatusReceiver(value -> {
             serverStatus = value; serverSequence++;
@@ -158,9 +164,143 @@ public final class PackagedVisualClient {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (ScreenEvent.Opening event) -> openingEvents++);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) ->
                 initializations.merge(event.getScreen(), 1, Integer::sum));
-        if (fillShortageOnly) fillShortageScenarios(); else if (guideChestOnly) guideChestScenarios(); else if (worldVisibleOnly) worldVisibilityScenarios(); else if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
+        if (fillPartialOnly) fillPartialScenarios(); else if (fillShortageOnly) fillShortageScenarios(); else if (guideChestOnly) guideChestScenarios(); else if (worldVisibleOnly) worldVisibilityScenarios(); else if (fillRecoveryOnly) fillRecoveryScenarios(); else if (searchInputOnly) searchInputScenarios(); else if (textOnly) textScenarios(); else if (focusOnly) focusScenarios(); else scenarios();
         if (guideOnly) steps.removeIf(step -> !List.of("bootstrap", "item-guide", "server-summary").contains(step.group()));
         manifest();
+    }
+
+    private void fillPartialScenarios() {
+        step("bootstrap", "Prepare the compact partial-grid fixture", () -> { resize(1000, 750, 3); command("prepare"); },
+            () -> serverAt("prepared") && mc.screen == null && ClientCatalog.INSTANCE.authoritative() && ItemIndex.INSTANCE.complete(), null,
+            "Exact unchanged JAR/pins; ordinary survival inventory, unlocked effective pickaxe recipe and a named diamond sentinel set during preparation only.", 120_000);
+        step("bootstrap", "Allow startup notifications to finish", () -> quietStarted = System.nanoTime(),
+            () -> System.nanoTime() - quietStarted >= 20_000_000_000L, null, "Reuse all earlier positive-fill, shortage, cursor, Guide and visibility results.");
+        step("fill-partial", "Open the actual native crafting table", () -> command("craft"),
+            () -> mc.screen instanceof CraftingScreen && !expanded() && carriedEmpty() && nativeGridEmpty(), null,
+            "Open one actual crafting menu; fixture commands do not populate its grid.");
+        step("fill-partial", "Keep the actual EMI overlay populated", () -> edit(emiSearchBounds(), ""),
+            () -> emiSearchText().isEmpty() && !emiSearchFocused(), null, "Approved exact overlays remain loaded and enabled.");
+        step("fill-partial", "Pick up the existing iron stack normally", () -> {
+            retainGuideContext();
+            for (int i = 0; i < mc.player.containerMenu.slots.size(); i++) {
+                var slot = mc.player.containerMenu.getSlot(i);
+                if (slot.container == mc.player.getInventory() && slot.getItem().is(Items.IRON_INGOT)) { partialIronSlot = i; break; }
+            }
+            require(partialIronSlot >= 0, "Original iron inventory slot missing"); clickNativeSlot(partialIronSlot);
+        }, () -> carried("minecraft:iron_ingot", 16), null, "Physical left click picks up the original sixteen ordinary ingots.");
+        step("fill-partial", "Place the first compatible ingredient", () -> rightClickNativeSlot(1),
+            () -> slotIs(1, "minecraft:iron_ingot", 1) && carried("minecraft:iron_ingot", 15), null,
+            "One native right click places one ingot in the pickaxe's top-left position; no result is taken.");
+        step("fill-partial", "Place the second compatible ingredient", () -> rightClickNativeSlot(3),
+            () -> slotIs(3, "minecraft:iron_ingot", 1) && carried("minecraft:iron_ingot", 14)
+                && mc.player.containerMenu.getSlot(0).getItem().isEmpty(), null,
+            "One native right click places an ingot in the top-right position; the partial pattern has no output.");
+        step("fill-partial", "Return remaining iron to its original inventory slot", () -> clickNativeSlot(partialIronSlot),
+            () -> {
+                if (!carriedEmpty() || inventoryCount("minecraft:iron_ingot") != 14) return false;
+                partialInventory = componentInventorySnapshot(); partialGrid = componentGridSnapshot(); return partialNativeState();
+            }, null, "Fourteen ingots remain available; sticks and all actual components stay in the inventory.");
+        step("fill-partial", "Observe the compatible partial grid before Fill", () -> command("observe_partial"),
+            () -> { if (!replyAfterCommand() || !partialNativeState()) return false; recordPartial("native-before"); return true; },
+            "partial-01-native-before", "Server verifies two correct pickaxe positions, sufficient ingredients, empty result/cursor and original item/component totals.");
+        step("fill-partial", "Open IIM through ordinary Alt+R", this::altR,
+            this::partialCard, null, "The same native partial grid remains alive behind the compact world-visible card.");
+        step("fill-partial", "Search the intended iron-pickaxe recipe", () -> searchIim("minecraft:iron_pickaxe"),
+            () -> partialCard() && match("minecraft:iron_pickaxe") >= 0, null, "Actual item-search input.");
+        step("fill-partial", "Select the intended recipe item", () -> select("minecraft:iron_pickaxe"),
+            () -> partialCard() && selected("minecraft:iron_pickaxe") && recipeIndex("minecraft:iron_pickaxe") >= 0, null,
+            "Use the active server recipe; no alternate or fabricated result.");
+        step("fill-partial", "Read the selected active pickaxe recipe", () -> chooseRecipe("minecraft:iron_pickaxe"),
+            () -> {
+                if (!partialCard() || !currentRecipeIs("minecraft:iron_pickaxe") || !currentRecipe().transferable() || recoveryFillBounds() == null) return false;
+                require(ClientCatalog.INSTANCE.feedback().isEmpty(), "Partial-grid attempt must not reuse stale feedback");
+                require(currentRecipe().output().is(Items.IRON_PICKAXE) && currentRecipe().output().getCount() == 1, "Unintended selected output");
+                recordPartial("before"); return true;
+            }, "partial-02-before-fill", "One active pickaxe recipe and its actual Fill control; existing grid is compatible but incomplete.");
+        step("fill-partial", "Attempt Fill once on the compatible partial grid", () -> {
+            require(partialClicks.isEmpty() && partialCard() && currentRecipeIs("minecraft:iron_pickaxe"), "Only one partial-grid attempt is authorized");
+            Rect box = recoveryFillBounds(); require(box != null, "Rendered Fill control missing");
+            partialClicks.add(Map.of("rendered_hitbox", box, "menu_id", mc.player.containerMenu.containerId,
+                "recipe_id", "minecraft:iron_pickaxe", "input", "physical native mouse click")); click(box);
+        }, () -> {
+            if (!partialCard() || !statusReadable() || !ClientCatalog.INSTANCE.feedback().equals(PARTIAL_REFUSAL)) return false;
+            if (!shortageFooter().contains("Empty the crafting grid")) return false;
+            partialFeedback = ClientCatalog.INSTANCE.feedback(); recordPartial("refused"); return true;
+        }, "partial-03-refusal-footer", "Exact JAR's documented occupied-grid refusal is visible; the attempted automatic completion is unsupported.");
+        step("fill-partial", "Read the complete occupied-grid refusal", () -> clickHit("Read full status"),
+            () -> {
+                if (!partialCard() || !detailsReadable(false)) return false;
+                require(ClientCatalog.INSTANCE.feedback().equals(partialFeedback), "Refusal changed before reading");
+                if (!shortageDetails().replaceAll("\\s+", "").contains(PARTIAL_REFUSAL.replaceAll("\\s+", ""))) return false;
+                recordPartial("details"); return true;
+            }, "partial-04-complete-refusal", "Native Details shows the full empty-grid instruction and confirms no items were moved.");
+        step("fill-partial", "Return from Details normally", () -> clickHit("Return to the same view"),
+            () -> partialCard() && !bool(panel(), "details") && currentRecipeIs("minecraft:iron_pickaxe"), null,
+            "Keep the selected pickaxe and original native menu.");
+        step("fill-partial", "Reveal the preserved original partial grid", () -> visibilityClick("Collapse / return"),
+            () -> { if (expanded() || !partialNativeState()) return false; recordPartial("native-return"); return true; },
+            "partial-05-native-unchanged", "Both original ingots remain in the same grid slots; fourteen remain in inventory, no result/cursor or unintended ingredient.");
+        step("server-summary", "Compare every inventory and grid component on the server", () -> command("verify_partial"),
+            () -> replyAfterCommand() && partialNativeState(), null,
+            "All 41 inventory and nine grid slots must match their pre-fill state, including the named diamond sentinel and total original components.");
+        step("server-summary", "Finish only the single occupied-grid attempt", () -> command("finish"),
+            () -> serverStatus != null && serverSequence > awaitedSequence && serverStatus.finished(), null,
+            "A safety/refusal check only: no automatic partial-grid completion or positive-fill rerun is claimed.");
+    }
+
+    private void rightClickNativeSlot(int index) {
+        require(mc.screen instanceof AbstractContainerScreen<?>, "No native screen for ingredient placement");
+        var screen = (AbstractContainerScreen<?>) mc.screen;
+        var slot = screen.getMenu().getSlot(index);
+        movePointer(screen.getGuiLeft() + slot.x + 8, screen.getGuiTop() + slot.y + 8); enqueue("click", "3");
+    }
+    private String componentInventorySnapshot() {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
+            s.append(i).append(':').append(stackId(stack)).append(':').append(stack.getCount()).append(':').append(stack.getComponentsPatch()).append(';');
+        }
+        return s.toString();
+    }
+    private String componentGridSnapshot() {
+        StringBuilder s = new StringBuilder();
+        for (int i = 1; i <= 9; i++) {
+            ItemStack stack = mc.player.containerMenu.getSlot(i).getItem();
+            s.append(i).append(':').append(stackId(stack)).append(':').append(stack.getCount()).append(':').append(stack.getComponentsPatch()).append(';');
+        }
+        return s.toString();
+    }
+    private boolean partialNativeState() {
+        guideContextIntact();
+        require(!partialInventory.isEmpty() && componentInventorySnapshot().equals(partialInventory)
+            && componentGridSnapshot().equals(partialGrid), "Partial-grid attempt changed inventory/grid item components");
+        require(carriedEmpty() && mc.player.containerMenu.getSlot(0).getItem().isEmpty(), "Unexpected cursor or crafting result");
+        for (int i = 1; i <= 9; i++) require(i == 1 || i == 3 ? slotIs(i, "minecraft:iron_ingot", 1)
+            : mc.player.containerMenu.getSlot(i).getItem().isEmpty(), "Unintended partial-grid ingredient in slot " + i);
+        require(inventoryCount("minecraft:iron_ingot") == 14 && inventoryCount("minecraft:stick") == 32
+            && inventoryCount("minecraft:iron_pickaxe") == 0, "Partial-grid inventory quantities differ");
+        require(mc.player.getInventory().getItem(4).getHoverName().getString().equals(PartialFillFixture.SENTINEL), "Named component sentinel changed");
+        return true;
+    }
+    private boolean partialCard() {
+        if (!expanded() || !separate() || mc.getWindow().getGuiScale() != 3) return false;
+        require(bounds().equals(new Rect(41, 10, 252, 230)), "Unchanged compact world-visible card geometry differs");
+        return partialNativeState();
+    }
+    private void recordPartial(String stage) {
+        Map<String, Object> r = new LinkedHashMap<>(uiEvidence());
+        r.put("feedback", ClientCatalog.INSTANCE.feedback()); r.put("inventory_with_components", componentInventorySnapshot());
+        r.put("grid_with_components", componentGridSnapshot()); r.put("inventory_unchanged", componentInventorySnapshot().equals(partialInventory));
+        r.put("grid_unchanged", componentGridSnapshot().equals(partialGrid)); r.put("same_native_context", mc.screen == retainedGuide.screen() && mc.player.containerMenu == retainedGuide.menu());
+        r.put("inventory_iron_ingots", inventoryCount("minecraft:iron_ingot")); r.put("grid_iron_ingots", gridCount("minecraft:iron_ingot"));
+        r.put("inventory_sticks", inventoryCount("minecraft:stick")); r.put("pickaxes", inventoryCount("minecraft:iron_pickaxe"));
+        r.put("output_and_cursor_empty", carriedEmpty() && mc.player.containerMenu.getSlot(0).getItem().isEmpty());
+        r.put("sentinel_custom_name", mc.player.getInventory().getItem(4).getHoverName().getString());
+        if (expanded()) {
+            r.put("panel_bounds", bounds()); r.put("details_visible", bool(panel(), "details")); r.put("visible_footer", shortageFooter());
+            if (bool(panel(), "details")) { r.put("visible_details", shortageDetails()); r.put("complete_details", read(panel(), "detailsFullText")); }
+        }
+        partialObservations.putIfAbsent(stage, r);
     }
 
     private void fillShortageScenarios() {
@@ -1555,7 +1695,8 @@ public final class PackagedVisualClient {
     private void complete() {
         long successfulCaptures = captures.stream().filter(entry -> !Boolean.TRUE.equals(entry.get("failure_evidence"))).count();
         boolean serverPassed = serverStatus != null && serverStatus.finished() && !serverStatus.failed()
-                && (fillShortageOnly ? serverAt("shortage_verified") && !serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew() && !serverStatus.sources()
+                && (fillPartialOnly ? serverAt("partial_verified") && !serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew() && !serverStatus.sources()
+                : fillShortageOnly ? serverAt("shortage_verified") && !serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew() && !serverStatus.sources()
                 : guideChestOnly ? serverStatus.sources() && serverAt("guide_collected_verified") && !serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
                 : fillRecoveryOnly ? serverStatus.storage() && serverStatus.fill() && serverAt("cursor_refusal_verified") && !serverStatus.brew() && !serverStatus.sources()
                 : focusOnly ? serverStatus.storage() && !serverStatus.fill() && !serverStatus.brew()
@@ -1632,6 +1773,8 @@ public final class PackagedVisualClient {
             case "verify_fill" -> "fill_verified";
             case "verify_cursor_refusal" -> "cursor_refusal_verified";
             case "verify_shortage" -> "shortage_verified";
+            case "observe_partial" -> "partial_observed";
+            case "verify_partial" -> "partial_verified";
             case "verify_brew" -> "brew_verified";
             case "verify_guide_stone" -> "guide_stone_verified";
             case "guide_chest_ready" -> "guide_chest_ready";
@@ -1938,6 +2081,13 @@ public final class PackagedVisualClient {
                 "disabled_recipe", GuideChestFixture.DISABLED.toString(), "target_item", GuideChestFixture.TARGET.toString(),
                 "alternate_source", GuideChestFixture.ALTERNATE.toString(), "world_visibility_matrix_reused", true,
                 "source_scope", "Existing synthetic false recipe plus actual vanilla intersection chest table; not live pack rules"));
+        }
+        if (fillPartialOnly) {
+            data.put("fill_partial", Map.of("observations", partialObservations, "fill_clicks", partialClicks,
+                "complete_feedback", partialFeedback, "fixture_inventory_writes_after_prepare", false,
+                "production_fill_method_called_directly_by_probe", false, "world_visibility_matrix_reused", true,
+                "automatic_partial_grid_completion_supported", false));
+            data.put("recipe_fill_attempts", partialClicks.size()); data.put("positive_fill_executed", false); data.put("protein_executed", false);
         }
         if (fillShortageOnly) {
             data.put("fill_shortage", Map.of("observations", shortageObservations, "fill_clicks", shortageClicks,

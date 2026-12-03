@@ -78,11 +78,12 @@ public final class PackagedFixtures {
     private String verifiedIimSha256;
     private Session session;
     private GuideChestFixture guideChest;
+    private PartialFillFixture partialFill;
 
     public PackagedFixtures(IEventBus modBus) {
         require(Boolean.getBoolean("iim.packagedTest") && "true".equals(System.getenv("GITHUB_ACTIONS")),
             "Packaged verification is restricted to the explicitly authorized hosted run");
-        require(groups.equals("all") || groups.equals("guide-only") || guideChestOnly() || fillShortageOnly() || focusOnly() || fillRecoveryOnly(), "Unknown packaged verification scope: " + groups);
+        require(groups.equals("all") || groups.equals("guide-only") || guideChestOnly() || fillShortageOnly() || fillPartialOnly() || focusOnly() || fillRecoveryOnly(), "Unknown packaged verification scope: " + groups);
         verifyRuntimeJar();
         modBus.addListener(this::packs);
         modBus.addListener(this::network);
@@ -126,6 +127,8 @@ public final class PackagedFixtures {
             .then(command("verify_storage", this::verifyStorage)).then(command("verify_fill", this::verifyFill))
             .then(command("verify_cursor_refusal", this::verifyCursorRefusal))
             .then(command("verify_shortage", this::verifyShortage))
+            .then(command("observe_partial", player -> { current(player); partialFill.observeBefore(player); send(player, "partial_observed", "Native clicks placed two compatible iron ingots; enough remaining iron/sticks, no output, original components conserved"); }))
+            .then(command("verify_partial", player -> { current(player); partialFill.verifyAfter(player); send(player, "partial_verified", "Occupied-grid refusal preserved all 41 inventory and nine grid slots/components; automatic partial-grid completion unsupported"); }))
             .then(command("verify_guide_stone", player -> { current(player); guideChest.verifyStone(player); send(player, "guide_stone_verified", "Ordinary one-stone input shows only the legitimate stone button, never the disabled emerald block; original item/components conserved"); }))
             .then(command("guide_chest_ready", player -> { current(player); guideChest.readyChest(player); send(player, "guide_chest_ready", "Restored inventory; same player positioned in reach of the unopened chest for native right-click"); }))
             .then(command("verify_guide_chest_open", player -> { current(player); guideChest.verifyOpened(player); send(player, "guide_chest_open_verified", "Actual native chest open generated the effective table's target loot"); }))
@@ -136,6 +139,9 @@ public final class PackagedFixtures {
         return Commands.literal(name).executes(context -> {
             ServerPlayer player = context.getSource().getPlayerOrException();
             try {
+                require(fillPartialOnly() || !List.of("observe_partial", "verify_partial").contains(name), "Partial-grid observation requires its explicit scope");
+                require(!fillPartialOnly() || List.of("prepare", "craft", "observe_partial", "verify_partial", "finish").contains(name),
+                    "Partial-grid scope permits one occupied compatible-grid Fill attempt only: " + name);
                 require(fillShortageOnly() || !name.equals("verify_shortage"), "Shortage observation requires its explicit fixture scope");
                 require(!fillShortageOnly() || List.of("prepare", "craft", "verify_shortage", "finish").contains(name),
                     "Shortage scope permits one native insufficient-ingredient attempt only: " + name);
@@ -205,6 +211,7 @@ public final class PackagedFixtures {
                 && count(inventory(player), Items.HOPPER) == 0, "Existing controlled inventory does not establish the one missing-chest case");
             player.awardRecipes(List.of(hopper)); // Setup only; avoid testing the separate locked-recipe guard.
         }
+        if (fillPartialOnly()) { partialFill = new PartialFillFixture(output); partialFill.prepare(player); }
         player.inventoryMenu.broadcastChanges();
         if (guideChestOnly()) { guideChest = new GuideChestFixture(output); guideChest.prepare(player); }
         send(player, "prepared", limitedInputFixture()
@@ -224,6 +231,7 @@ public final class PackagedFixtures {
     private void craft(ServerPlayer player) {
         current(player);
         require(!fillRecoveryOnly() || session.fillBaseline == null, "Cursor recovery must keep its original native menu, not reset the fixture");
+        require(!fillPartialOnly() || session.fillBaseline == null, "Partial-grid scope must retain its one original native menu");
         player.closeContainer();
         session.fillBaseline = inventory(player);
         require(count(session.fillBaseline, Items.OAK_LOG) == 16 && count(session.fillBaseline, Items.OAK_PLANKS) == 64,
@@ -231,13 +239,15 @@ public final class PackagedFixtures {
         openBlock(player, TABLE);
         require(player.containerMenu.getClass() == CraftingMenu.class, "Actual vanilla crafting block did not open CraftingMenu");
         session.fillMenuId = player.containerMenu.containerId;
+        if (fillPartialOnly()) partialFill.opened(player);
         if (fillShortageOnly()) {
             session.shortageSlots = new ArrayList<>();
             for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++)
                 session.shortageSlots.add(player.getInventory().getItem(slot).copy());
             writeShortage(player, false);
         }
-        send(player, "craft_open", fillShortageOnly() ? "Real native crafting menu ready; hopper has available iron but lacks its chest"
+        send(player, "craft_open", fillPartialOnly() ? "Real native menu ready; partial pickaxe ingredients must be placed through native clicks"
+            : fillShortageOnly() ? "Real native crafting menu ready; hopper has available iron but lacks its chest"
             : "Real native crafting menu ready; IIM must move an existing log without taking output");
     }
     private void brewing(ServerPlayer player) {
@@ -441,7 +451,8 @@ public final class PackagedFixtures {
     }
     private void finish(ServerPlayer player) {
         current(player);
-        boolean requiredPassed = fillShortageOnly() ? session.shortage
+        boolean requiredPassed = fillPartialOnly() ? partialFill != null && partialFill.passed()
+            : fillShortageOnly() ? session.shortage
             : guideChestOnly() ? session.sources && guideChest != null && guideChest.passed()
             : fillRecoveryOnly() ? session.storage && session.cursorRefusal && session.fill
             : focusOnly() ? session.storage : session.sources && (guideOnly() || session.storage && session.fill && session.brew);
@@ -454,6 +465,7 @@ public final class PackagedFixtures {
             : "Required packaged server checks passed for scope " + groups + "; screenshots remain separate actual client evidence");
         if (session.failed) System.out.println("IIM_PACKAGED_SERVER_PARTIAL: scope=" + groups + " storage=" + session.storage + " fill=" + session.fill
             + " brew=" + session.brew + " sources=" + session.sources + " failures=" + session.failures);
+        else if (fillPartialOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-partial; native occupied-grid refusal preserves compatible partial ingredients and all components; partial-grid completion unsupported; no positive fill, shortage, Protein or source checks");
         else if (fillShortageOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-shortage; ordinary missing-chest refusal with all slots/components unchanged and empty grid/result; no positive fill, Protein or source checks");
         else if (guideChestOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=guide-chest; existing disabled stone recipe excluded; same-item alternative chest source shown; native craft offers only legitimate stone-button preview; fresh chest opened and actual loot collected with item/components conserved; no fill or Protein");
         else if (fillRecoveryOnly()) System.out.println("IIM_PACKAGED_SERVER_PASS: scope=fill-recovery; actual Storage reopen plus cursor refusal then same-menu native fill; inventory/components conserved; output untaken; no Protein or source checks");
@@ -466,10 +478,11 @@ public final class PackagedFixtures {
     private boolean guideOnly() { return groups.equals("guide-only"); }
     private boolean guideChestOnly() { return groups.equals("guide-chest"); }
     private boolean fillShortageOnly() { return groups.equals("fill-shortage"); }
+    private boolean fillPartialOnly() { return groups.equals("fill-partial"); }
     private boolean focusOnly() { return groups.equals("focus") || groups.equals("text-only") || groups.equals("search-input") || groups.equals("world-visible"); }
     private boolean fillRecoveryOnly() { return groups.equals("fill-recovery"); }
-    private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly() || guideChestOnly() || fillShortageOnly(); }
-    private List<String> requiredChecks() { return fillShortageOnly() ? List.of("fill_shortage")
+    private boolean limitedInputFixture() { return focusOnly() || fillRecoveryOnly() || guideChestOnly() || fillShortageOnly() || fillPartialOnly(); }
+    private List<String> requiredChecks() { return fillPartialOnly() ? List.of("partial_grid_safety") : fillShortageOnly() ? List.of("fill_shortage")
         : guideChestOnly() ? List.of("sources", "disabled_native_craft", "alternate_chest_acquisition")
         : fillRecoveryOnly() ? List.of("storage", "cursor_refusal", "fill")
         : focusOnly() ? List.of("storage") : guideOnly() ? List.of("sources") : List.of("storage", "fill", "brew", "sources"); }
@@ -523,18 +536,20 @@ public final class PackagedFixtures {
         report.put("tested_flags", Map.of("storage", session.storage, "fill", session.fill, "brew", session.brew, "sources", session.sources,
             "cursor_refusal", session.cursorRefusal));
         report.put("check_outcomes", Map.of(
-            "storage", guideOnly() || guideChestOnly() || fillShortageOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
-            "fill", guideOnly() || focusOnly() || guideChestOnly() || fillShortageOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
+            "storage", guideOnly() || guideChestOnly() || fillShortageOnly() || fillPartialOnly() ? "not_executed" : session.storage ? "passed" : "not_passed",
+            "fill", guideOnly() || focusOnly() || guideChestOnly() || fillShortageOnly() || fillPartialOnly() ? "not_executed" : session.fill ? "passed" : "not_passed",
             "brew", guideOnly() || limitedInputFixture() ? "not_executed" : session.brew ? "passed" : "not_passed",
             "sources", limitedInputFixture() && !guideChestOnly() ? "not_executed" : session.sources ? "passed" : "not_passed",
             "cursor_refusal", !fillRecoveryOnly() ? "not_executed" : session.cursorRefusal ? "passed" : "not_passed",
-            "fill_shortage", !fillShortageOnly() ? "not_executed" : session.shortage ? "passed" : "not_passed"));
+            "fill_shortage", !fillShortageOnly() ? "not_executed" : session.shortage ? "passed" : "not_passed",
+            "partial_grid_safety", !fillPartialOnly() ? "not_executed" : partialFill != null && partialFill.passed() ? "passed" : "not_passed"));
         if (fillRecoveryOnly()) report.put("fill_recovery", Map.of("original_menu_id", session.fillMenuId,
             "current_menu_id", player.containerMenu.containerId, "cursor_refusal_verified", session.cursorRefusal,
             "same_menu_retry_verified", session.fill && session.cursorRefusal && player.containerMenu.containerId == session.fillMenuId,
             "storage_ui_executed", session.storageOpened, "storage_fill_executed", false,
             "fixture_command_inventory_writes_after_prepare", false));
-        report.put("reference_scope", fillShortageOnly() ? "One ordinary missing-chest hopper fill; prior positive fill and cursor cases reused"
+        report.put("reference_scope", fillPartialOnly() ? "One ordinary Fill on a natively placed compatible partial grid; empty-grid requirement and item/component preservation, not automatic completion"
+            : fillShortageOnly() ? "One ordinary missing-chest hopper fill; prior positive fill and cursor cases reused"
             : guideChestOnly() ? "Unchanged synthetic enabled/disabled resources and a loaded vanilla same-item chest source; not live-pack rules or a naturally generated structure"
             : "Original November 11 Pasture rule in a fresh hosted world; not a claim about live-pack installation");
         if (guideChestOnly()) report.put("guide_chest_acquisition_passed", guideChest != null && guideChest.passed());

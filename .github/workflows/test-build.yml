@@ -101,7 +101,7 @@ jobs:
               output.write(f'core={str(core).lower()}\npackaged={str(packaged).lower()}\nfocus={str(focus).lower()}\nfocus_build={str(focus_build).lower()}\n')
               output.write(f'focus_groups={focus_groups}\n')
               output.write(f'guide_evidence_only={str(guide_evidence_only).lower()}\n')
-          print(f'Core={core}; packaged={packaged}; focus={focus}; focus build={focus_build}; groups={focus_groups}. Fill-recovery and fill-shortage permit only their scoped native attempts; other focus scopes exclude fill.')
+          print(f'Core={core}; packaged={packaged}; focus={focus}; focus build={focus_build}; groups={focus_groups}. Fill-recovery, fill-shortage and fill-partial permit only their scoped native attempts; other focus scopes exclude fill.')
           PY
 
   test-build:
@@ -348,6 +348,10 @@ jobs:
               prior = focus['reused_world']
               download(prior['run'], prior['artifact'], 'build/reused-guide-world')
               download(prior['run'], prior['jar_artifact'], 'build/reused-guide-world-jar')
+          elif focus.get('groups') == 'fill-partial':
+              prior = focus['reused_partial_baseline']
+              download(prior['run'], prior['artifact'], 'build/reused-partial-baseline')
+              download(prior['run'], prior['jar_artifact'], 'build/reused-partial-baseline-jar')
           elif focus.get('groups') == 'fill-shortage':
               prior = focus['reused_shortage_baseline']
               download(prior['run'], prior['artifact'], 'build/reused-shortage-baseline')
@@ -388,7 +392,7 @@ jobs:
       - name: Compile only the focused input probe
         id: compile
         run: |
-          python3 -m py_compile scripts/collect_guide_chest_evidence.py scripts/collect_shortage_evidence.py
+          python3 -m py_compile scripts/collect_guide_chest_evidence.py scripts/collect_shortage_evidence.py scripts/collect_partial_evidence.py
           gradle --no-daemon --console=plain -p packaged-verification classes -PpackagedGroups="${IIM_PACKAGED_GROUPS}"
       - name: Prepare real rendering and physical input
         run: |
@@ -409,6 +413,8 @@ jobs:
         run: |
           if [[ "$IIM_PACKAGED_GROUPS" == "guide-chest" ]]; then
             python3 scripts/collect_guide_chest_evidence.py
+          elif [[ "$IIM_PACKAGED_GROUPS" == "fill-partial" ]]; then
+            python3 scripts/collect_partial_evidence.py
           elif [[ "$IIM_PACKAGED_GROUPS" == "fill-shortage" ]]; then
             python3 scripts/collect_shortage_evidence.py
           else

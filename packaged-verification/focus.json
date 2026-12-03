@@ -1,7 +1,7 @@
 {
   "phase": "candidate",
   "candidate_source": "pinned",
-  "groups": "fill-shortage",
+  "groups": "fill-partial",
   "baseline_commit": "ad52b5bf45717fd62bcd06cd3353a6d0945defd3",
   "green_run": 46813246044,
   "green_jar_artifact": "IIM-tested-packaged-46813246044",
@@ -53,7 +53,7 @@
     "production_commit": "10b12be90d0bf7525a3990948fb8b8b7e136bb0a",
     "sha256": "b73e302048bd27e99747cdc9d5a6bc4041e2f090c6da50754b8896681cfc5b4a"
   },
-  "scope": "One ordinary native hopper fill with sixteen iron ingots but no chest: visible shortage footer and full Details, unchanged original inventory slots/components, empty native grid/result/cursor. Exact 65ec65c120cf JAR unchanged; prior positive-fill, cursor, Guide, UI and performance evidence reused.",
+  "scope": "One native Fill on an already compatible partial iron-pickaxe grid: document the exact JAR empty-grid refusal, complete visible feedback and conservation of all inventory/grid items and components. Automatic partial-grid completion is unsupported; no product change, rebuild, positive-fill retry or repeated passing suite.",
   "confirmed_fix": {
     "reproduced_run": 46933639354,
     "reproduced_harness_commit": "5bf173016c9b5db0ab1c8722511c02919f066257",
@@ -139,5 +139,19 @@
     "candidate_sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15",
     "result": "passed; 23 native steps, 32 evidence checks, all five original captures visually reviewed and preserved byte for byte; disabled synthetic stone recipe absent, active nine-emerald recipe retained, same-item intersection chest shown, native opening and collection obtained two emerald blocks with complete item/component conservation; collector repaired without replaying gameplay; do not repeat without a concrete new cause",
     "limits": "Compact seeded disposable fixture only; no naturally generated structure or private live-pack rules, Storage fill, new Protein check, headless suite or viewer-removal clearance."
+  },
+  "reused_partial_baseline": {
+    "run": 47047886174,
+    "artifact": "IIM-focus-evidence-85a5f7556e8d4e0340b78581db59113f7deb0690",
+    "jar_artifact": "IIM-focus-tested-47047886174",
+    "production_commit": "65ec65c120cff37ab159a57cb1269d93cd5403a9",
+    "sha256": "ae2c48a9d2fc1c3fc328ca8c9a1292fd78a1cd3d5099d9ac3af8383077e8da15"
+  },
+  "fill_partial_audit": {
+    "gap": "Branch idle, no active or assigned job. Existing exact-JAR shortage and earlier positive/cursor fill proofs do not cover an already compatible partial grid.",
+    "documented_rule": "Exact SafeRecipeFill requires an empty grid. One native request must visibly refuse without altering the partial grid; this does not certify automatic partial-grid completion.",
+    "fixture": "Native clicks place one ordinary iron ingot in top-left and top-right pickaxe positions, leaving fourteen iron and thirty-two sticks available. Existing twelve diamonds carry a synthetic custom-name sentinel set only during preparation.",
+    "native_path": "Actual crafting screen, native left/right clicks, Alt+R/search/select/Fill once, Details, Back and Collapse; independent pre/post server snapshots of all 41 inventory and nine grid slots.",
+    "status": "pending hosted verification"
   }
 }

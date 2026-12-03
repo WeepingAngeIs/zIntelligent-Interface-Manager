@@ -262,6 +262,14 @@ The consolidated [IIM-focus-evidence-85a5f7556e8d4e0340b78581db59113f7deb0690 ar
 
 No positive-fill retry, Storage transfer, Protein, Guide/source, performance or broader UI suite was repeated. No headless checks ran here, so there is no new headless screenshot. This result is for ordinary vanilla crafting in the approved disposable fixture; it supplies no additional Storage parity or viewer-removal clearance. Do not repeat this completed case without a concrete new cause.
 
+## Pending partial-grid native Fill check
+
+The existing exact `65ec65c120cf` JAR refuses occupied crafting grids with “Empty the crafting grid before filling. No items were moved.” Source inspection establishes this limitation, but earlier exact-candidate evidence does not cover the native partial-grid path. The branch and Actions are idle. The scoped `fill-partial` continuation will document the actual behavior with one ordinary native Fill click; it does not change production behavior or claim automatic completion of an occupied grid.
+
+The existing approved disposable fixture retains all exact pins and the same JAR. Native clicks place two ordinary iron ingots in the top-left and top-right positions of the active unlocked iron-pickaxe recipe. Fourteen iron and thirty-two sticks remain available, so this is neither a shortage nor an invalid input pattern. A synthetic custom name on the existing diamond stack is set only during preparation. Pre/post server observations compare all 41 inventory and nine grid slots, counts and components, plus original total items, empty cursor/result and the same native menu. The actual Fill footer and complete Details must explain the refusal; Collapse must reveal the unchanged partial grid.
+
+Five original compact captures are planned. All 104 prior originals remain under their original candidate/run identities. No successful-fill retry, earlier shortage, cursor recovery, Storage, Protein, Guide, headless or performance case repeats. This check is pending; automatic partial-grid completion remains unsupported on this exact JAR.
+
 ## Limits retained in the report
 
 This is a public, pinned integration fixture, not the complete Cobblemon Unyielding pack or proof of the private installed profile's bytes/settings. It does not certify all Storage variants, universal repositioning, independent JEI-only mode, all viewer addons, CobbleDex, full-pack startup/rejoin/search performance, or removal of existing viewers.
